@@ -1,0 +1,7 @@
+.git
+.env
+frontend/node_modules
+frontend/dist
+backend/storage_data
+backend/bin
+*.log

@@ -1,0 +1,456 @@
+import React, { useEffect, useState } from 'react';
+import { apiDownloadUrl, apiRequest } from '../../services/api';
+import { useAuth } from '../../hooks/useAuth';
+import {
+  Certificate, CMSContent, InternshipTrack, PaymentDetail, PolicyVersion,
+} from '../../types';
+import { formatCurrencyINR, formatDateIST, formatDateTimeIST } from '../../utils/format';
+import { EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
+
+export function AdminStudentsPage() {
+  const [students, setStudents] = useState<Array<{ user: { id: string; email: string; account_status: string }; profile: { full_name: string; college: string; degree: string }; applications_count: number; certificates_count: number }>>([]);
+  const [search, setSearch] = useState('');
+  const [submissions, setSubmissions] = useState<Array<{ track: string; submission: { id: string; student_name: string; assignment_title: string; version: number }; evaluation?: { id: string; marks_awarded: number; max_marks_snapshot: number; feedback: string } }>>([]);
+
+  async function load() {
+    const [st, subs] = await Promise.all([
+      apiRequest<typeof students>(`/admin/students?search=${encodeURIComponent(search)}`),
+      apiRequest<typeof submissions>('/admin/submissions'),
+    ]);
+    setStudents(st || []);
+    setSubmissions(subs || []);
+  }
+  useEffect(() => { load(); }, []);
+
+  async function toggleStatus(id: string, current: string) {
+    const next = current === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+    const reason = window.prompt(`Reason to set account ${next}:`) || 'Administrative review';
+    await apiRequest(`/admin/students/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status: next, reason }) });
+    load();
+  }
+
+  async function overrideEval(evalId: string) {
+    const newMarks = window.prompt('Enter updated official marks:');
+    if (newMarks === null) return;
+    const reason = window.prompt('Enter mandatory reason for marks override:');
+    if (!reason) return;
+    await apiRequest(`/admin/evaluations/${evalId}/override`, {
+      method: 'PATCH',
+      body: JSON.stringify({ new_marks: Number(newMarks), reason }),
+    });
+    load();
+  }
+
+  return (
+    <div className="space-y-8">
+      <div className="space-y-4">
+        <div className="flex flex-wrap justify-between gap-4">
+          <h1 className="font-heading text-3xl font-bold">Student Management</h1>
+          <div className="flex gap-2">
+            <input placeholder="Search name, email, college..." className="input-field" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <button type="button" onClick={load} className="btn-primary text-xs uppercase">Search</button>
+          </div>
+        </div>
+        <div className="card-sharp overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-charcoal/15 bg-neutral-bg text-xs uppercase dark:border-charcoal-border dark:bg-charcoal">
+              <tr><th className="p-3">Student</th><th className="p-3">College</th><th className="p-3">Apps / Certs</th><th className="p-3">Status</th><th className="p-3">Action</th></tr>
+            </thead>
+            <tbody className="divide-y divide-charcoal/10 dark:divide-charcoal-border">
+              {students.map((s) => (
+                <tr key={s.user.id}>
+                  <td className="p-3"><p className="font-semibold">{s.profile.full_name}</p><p className="text-xs text-charcoal/60 dark:text-white/60">{s.user.email}</p></td>
+                  <td className="p-3 text-xs">{s.profile.college} ({s.profile.degree})</td>
+                  <td className="p-3 text-xs">{s.applications_count} / {s.certificates_count}</td>
+                  <td className="p-3"><StatusBadge status={s.user.account_status} /></td>
+                  <td className="p-3"><button type="button" onClick={() => toggleStatus(s.user.id, s.user.account_status)} className="btn-secondary px-3 py-1 text-xs">{s.user.account_status === 'ACTIVE' ? 'Suspend' : 'Reactivate'}</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        <h2 className="font-heading text-2xl font-bold">Marks Review & Administrative Override</h2>
+        {submissions.length === 0 ? <EmptyPanel title="No evaluated submissions yet" /> : (
+          <div className="space-y-3">
+            {submissions.map((item) => (
+              <div key={item.submission.id} className="card-sharp p-4 flex flex-wrap justify-between items-center gap-4">
+                <div>
+                  <p className="text-xs font-bold uppercase text-maroon dark:text-gold">{item.track} — {item.submission.assignment_title}</p>
+                  <p className="font-semibold">{item.submission.student_name} (v{item.submission.version})</p>
+                  {item.evaluation && <p className="text-xs">Official Marks: <strong>{item.evaluation.marks_awarded}/{item.evaluation.max_marks_snapshot}</strong> — {item.evaluation.feedback}</p>}
+                </div>
+                {item.evaluation && (
+                  <button type="button" onClick={() => overrideEval(item.evaluation!.id)} className="btn-secondary text-xs uppercase">Override Marks</button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function AdminPaymentsPage() {
+  const [payments, setPayments] = useState<PaymentDetail[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    apiRequest<PaymentDetail[]>('/admin/payments').then((d) => setPayments(d || [])).finally(() => setLoading(false));
+  }, []);
+  if (loading) return <LoadingPanel />;
+  return (
+    <div className="space-y-6">
+      <h1 className="font-heading text-3xl font-bold">Payment Monitoring</h1>
+      {payments.length === 0 ? <EmptyPanel title="No payment orders recorded" /> : (
+        <div className="card-sharp overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b border-charcoal/15 bg-neutral-bg text-xs uppercase dark:border-charcoal-border dark:bg-charcoal">
+              <tr><th className="p-3">Student</th><th className="p-3">Track</th><th className="p-3">Order ID</th><th className="p-3">Payment ID</th><th className="p-3">Amount</th><th className="p-3">Status</th></tr>
+            </thead>
+            <tbody className="divide-y divide-charcoal/10 dark:divide-charcoal-border">
+              {payments.map((p) => (
+                <tr key={p.order.id}>
+                  <td className="p-3">{p.student_name}</td>
+                  <td className="p-3 text-xs">{p.track_title}</td>
+                  <td className="p-3 font-mono text-xs">{p.order.razorpay_order_id}</td>
+                  <td className="p-3 font-mono text-xs">{p.transaction?.razorpay_payment_id || '—'}</td>
+                  <td className="p-3 font-semibold">{formatCurrencyINR(p.order.amount_paise, p.order.currency)}</td>
+                  <td className="p-3"><StatusBadge status={p.order.status} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AdminRefundsPage() {
+  const [refunds, setRefunds] = useState<Array<{ id: string; transaction_id: string; requested_amount_paise: number; reason: string; status: string; created_at: string }>>([]);
+  async function load() {
+    const d = await apiRequest<typeof refunds>('/admin/refunds');
+    setRefunds(d || []);
+  }
+  useEffect(() => { load(); }, []);
+
+  async function review(id: string, approve: boolean) {
+    const reason = window.prompt(approve ? 'Approval reason:' : 'Rejection reason:');
+    if (!reason) return;
+    await apiRequest(`/admin/refunds/${id}/review`, { method: 'POST', body: JSON.stringify({ approve, reason }) });
+    load();
+  }
+
+  return (
+    <div className="space-y-6">
+      <h1 className="font-heading text-3xl font-bold">Refund Management</h1>
+      {refunds.length === 0 ? <EmptyPanel title="No refund requests" /> : (
+        <div className="space-y-3">
+          {refunds.map((r) => (
+            <div key={r.id} className="card-sharp p-5 flex flex-wrap justify-between items-center gap-4">
+              <div>
+                <div className="flex items-center gap-3">
+                  <p className="font-bold">{formatCurrencyINR(r.requested_amount_paise)}</p>
+                  <StatusBadge status={r.status} />
+                </div>
+                <p className="text-xs text-charcoal/70 dark:text-white/70">{r.reason} • {formatDateTimeIST(r.created_at)}</p>
+              </div>
+              {r.status === 'PENDING' && (
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => review(r.id, true)} className="btn-primary px-3 py-1.5 text-xs">Approve via Razorpay</button>
+                  <button type="button" onClick={() => review(r.id, false)} className="btn-secondary px-3 py-1.5 text-xs">Reject</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AdminCertificatesPage() {
+  const [certs, setCerts] = useState<Certificate[]>([]);
+  const [students, setStudents] = useState<Array<{ user: { id: string; email: string }; profile: { full_name: string } }>>([]);
+  const [tracks, setTracks] = useState<InternshipTrack[]>([]);
+  const [cfg, setCfg] = useState({ diamond_min: 90, gold_min: 80, silver_min: 65, bronze_min: 40, min_passing_percentage: 40, require_all_mandatory_modules: true, require_all_mandatory_assignments: true });
+  const [issueForm, setIssueForm] = useState({ student_id: '', track_id: '', early_override: false, reason: '' });
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+
+  async function load() {
+    const [cs, st, tr, c] = await Promise.all([
+      apiRequest<Certificate[]>('/admin/certificates'),
+      apiRequest<typeof students>('/admin/students'),
+      apiRequest<InternshipTrack[]>('/admin/internships'),
+      apiRequest<typeof cfg>('/admin/certificates/config'),
+    ]);
+    setCerts(cs || []);
+    setStudents(st || []);
+    setTracks(tr || []);
+    if (c) setCfg(c);
+    if (st && st.length > 0 && !issueForm.student_id) setIssueForm((f) => ({ ...f, student_id: st[0].user.id }));
+    if (tr && tr.length > 0 && !issueForm.track_id) setIssueForm((f) => ({ ...f, track_id: tr[0].id }));
+  }
+  useEffect(() => { load(); }, []);
+
+  async function saveCfg(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(''); setMsg('');
+    try {
+      await apiRequest('/admin/certificates/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...cfg,
+          diamond_min: Number(cfg.diamond_min), gold_min: Number(cfg.gold_min),
+          silver_min: Number(cfg.silver_min), bronze_min: Number(cfg.bronze_min),
+          min_passing_percentage: Number(cfg.min_passing_percentage),
+        }),
+      });
+      setMsg('Achievement thresholds saved.');
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Save failed');
+    }
+  }
+
+  async function issueCert(e: React.FormEvent) {
+    e.preventDefault();
+    setErr(''); setMsg('');
+    try {
+      await apiRequest('/admin/certificates/issue', { method: 'POST', body: JSON.stringify(issueForm) });
+      setMsg('Certificate issued with unique CID & QR code.');
+      load();
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Issuance failed');
+    }
+  }
+
+  async function revokeCert(id: string) {
+    const reason = window.prompt('Enter mandatory revocation reason:');
+    if (!reason) return;
+    await apiRequest(`/admin/certificates/${id}/revoke`, { method: 'POST', body: JSON.stringify({ reason }) });
+    load();
+  }
+
+  return (
+    <div className="space-y-6">
+      <h1 className="font-heading text-3xl font-bold">Certificate Management</h1>
+      {err && <ErrorBanner message={err} />}
+      {msg && <div className="border border-emerald-700/40 bg-emerald-700/10 p-3 text-sm">{msg}</div>}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <form onSubmit={issueCert} className="card-sharp p-6 space-y-3">
+          <h2 className="font-heading text-xl font-bold">Issue Certificate</h2>
+          <select className="input-field" value={issueForm.student_id} onChange={(e) => setIssueForm({ ...issueForm, student_id: e.target.value })}>
+            {students.map((s) => <option key={s.user.id} value={s.user.id}>{s.profile.full_name} ({s.user.email})</option>)}
+          </select>
+          <select className="input-field" value={issueForm.track_id} onChange={(e) => setIssueForm({ ...issueForm, track_id: e.target.value })}>
+            {tracks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+          </select>
+          <label className="flex items-center gap-2 text-xs">
+            <input type="checkbox" checked={issueForm.early_override} onChange={(e) => setIssueForm({ ...issueForm, early_override: e.target.checked })} />
+            <span>Early / Exceptional Override (requires mandatory reason)</span>
+          </label>
+          <input placeholder="Issuance / Override reason" className="input-field" value={issueForm.reason} onChange={(e) => setIssueForm({ ...issueForm, reason: e.target.value })} />
+          <button type="submit" className="btn-primary text-xs uppercase">Issue Certificate PDF + QR</button>
+        </form>
+
+        <form onSubmit={saveCfg} className="card-sharp p-6 space-y-3">
+          <h2 className="font-heading text-xl font-bold">Achievement Thresholds (%)</h2>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div><label>Diamond Min %</label><input type="number" className="input-field mt-1" value={cfg.diamond_min} onChange={(e) => setCfg({ ...cfg, diamond_min: Number(e.target.value) })} /></div>
+            <div><label>Gold Min %</label><input type="number" className="input-field mt-1" value={cfg.gold_min} onChange={(e) => setCfg({ ...cfg, gold_min: Number(e.target.value) })} /></div>
+            <div><label>Silver Min %</label><input type="number" className="input-field mt-1" value={cfg.silver_min} onChange={(e) => setCfg({ ...cfg, silver_min: Number(e.target.value) })} /></div>
+            <div><label>Bronze Min %</label><input type="number" className="input-field mt-1" value={cfg.bronze_min} onChange={(e) => setCfg({ ...cfg, bronze_min: Number(e.target.value) })} /></div>
+          </div>
+          <button type="submit" className="btn-secondary text-xs uppercase">Save Thresholds</button>
+        </form>
+      </div>
+
+      <div className="space-y-3">
+        {certs.map((c) => (
+          <div key={c.id} className="card-sharp p-4 flex flex-wrap justify-between items-center gap-4">
+            <div>
+              <div className="flex items-center gap-3">
+                <span className="font-mono font-bold text-maroon dark:text-gold">{c.cid}</span>
+                <StatusBadge status={c.status} />
+                <StatusBadge status={c.achievement_level} />
+              </div>
+              <p className="text-sm font-semibold mt-1">{c.student_name_snapshot} — {c.track_title_snapshot} ({c.final_percentage}%)</p>
+              <p className="text-xs text-charcoal/60 dark:text-white/60">Issued {formatDateIST(c.issued_at)}</p>
+            </div>
+            <div className="flex gap-2">
+              <a href={apiDownloadUrl(`/admin/certificates/${c.id}/download`)} className="btn-secondary px-3 py-1.5 text-xs">PDF</a>
+              {c.status === 'VALID' && (
+                <button type="button" onClick={() => revokeCert(c.id)} className="btn-secondary px-3 py-1.5 text-xs text-red-700">Revoke</button>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function AdminContentPage() {
+  const [cmsList, setCmsList] = useState<CMSContent[]>([]);
+  const [enquiries, setEnquiries] = useState<Array<{ id: string; full_name: string; email: string; subject: string; message: string; created_at: string }>>([]);
+  const [bannerText, setBannerText] = useState('');
+  const [msg, setMsg] = useState('');
+
+  async function load() {
+    const [c, eq] = await Promise.all([
+      apiRequest<CMSContent[]>('/public/cms'),
+      apiRequest<typeof enquiries>('/admin/enquiries'),
+    ]);
+    setCmsList(c || []);
+    setEnquiries(eq || []);
+    const ann = (c || []).find((x) => x.section_key === 'announcement_banner');
+    if (ann) setBannerText(String((ann.content as { text?: string }).text || ''));
+  }
+  useEffect(() => { load(); }, []);
+
+  async function saveBanner(e: React.FormEvent) {
+    e.preventDefault();
+    await apiRequest('/admin/cms', {
+      method: 'PUT',
+      body: JSON.stringify({
+        section_key: 'announcement_banner',
+        title: 'Platform Announcement',
+        is_published: true,
+        content: { enabled: true, badge: 'Admissions Open 2026', text: bannerText },
+      }),
+    });
+    setMsg('Homepage announcement updated.');
+    load();
+  }
+
+  return (
+    <div className="space-y-6">
+      <h1 className="font-heading text-3xl font-bold">Website Content & Enquiries</h1>
+      {msg && <div className="border border-emerald-700/40 bg-emerald-700/10 p-3 text-sm">{msg}</div>}
+      <form onSubmit={saveBanner} className="card-sharp p-6 space-y-3">
+        <h2 className="font-heading text-xl font-bold">Homepage Announcement Banner</h2>
+        <input className="input-field" value={bannerText} onChange={(e) => setBannerText(e.target.value)} />
+        <button type="submit" className="btn-primary text-xs uppercase">Publish Announcement</button>
+      </form>
+      <div className="card-sharp p-6 space-y-3">
+        <h2 className="font-heading text-xl font-bold">Public Contact Enquiries ({enquiries.length})</h2>
+        {enquiries.map((e) => (
+          <div key={e.id} className="border border-charcoal/10 p-3 text-xs dark:border-charcoal-border">
+            <p className="font-bold">{e.subject} — {e.full_name} ({e.email})</p>
+            <p className="mt-1">{e.message}</p>
+          </div>
+        ))}
+        {cmsList.length === 0 && <p className="text-xs">No CMS blocks</p>}
+      </div>
+    </div>
+  );
+}
+
+export function AdminPoliciesPage() {
+  const [policies, setPolicies] = useState<PolicyVersion[]>([]);
+  const [form, setForm] = useState({ policy_type: 'REFUND_POLICY', version: 'v1.1', content_markdown: '' });
+  const [msg, setMsg] = useState('');
+
+  async function load() {
+    const d = await apiRequest<PolicyVersion[]>('/public/policies');
+    setPolicies(d || []);
+  }
+  useEffect(() => { load(); }, []);
+
+  async function publish(e: React.FormEvent) {
+    e.preventDefault();
+    await apiRequest('/admin/policies', { method: 'PUT', body: JSON.stringify(form) });
+    setMsg('New legal policy version published.');
+    load();
+  }
+
+  return (
+    <div className="space-y-6">
+      <h1 className="font-heading text-3xl font-bold">Legal Policies & Consent Versions</h1>
+      {msg && <div className="border border-emerald-700/40 bg-emerald-700/10 p-3 text-sm">{msg}</div>}
+      <form onSubmit={publish} className="card-sharp p-6 space-y-3">
+        <h2 className="font-heading text-xl font-bold">Publish Updated Policy Version</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <select className="input-field" value={form.policy_type} onChange={(e) => setForm({ ...form, policy_type: e.target.value })}>
+            <option value="PRIVACY_POLICY">PRIVACY_POLICY</option>
+            <option value="TERMS">TERMS</option>
+            <option value="REFUND_POLICY">REFUND_POLICY</option>
+            <option value="DATA_PROTECTION">DATA_PROTECTION</option>
+          </select>
+          <input required placeholder="Version (e.g. v1.1)" className="input-field" value={form.version} onChange={(e) => setForm({ ...form, version: e.target.value })} />
+        </div>
+        <textarea required rows={4} placeholder="Policy markdown content..." className="input-field" value={form.content_markdown} onChange={(e) => setForm({ ...form, content_markdown: e.target.value })} />
+        <button type="submit" className="btn-primary text-xs uppercase">Publish Policy Version</button>
+      </form>
+      <div className="space-y-3">
+        {policies.map((p) => (
+          <div key={p.id} className="card-sharp p-4">
+            <p className="font-bold">{p.title} ({p.version})</p>
+            <p className="mt-1 text-xs text-charcoal/75 dark:text-white/75">{p.content_markdown}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function AdminAuditLogsPage() {
+  const [logs, setLogs] = useState<Array<{ id: string; actor_role: string; action: string; entity_type: string; entity_id: string; reason: string; created_at: string }>>([]);
+  useEffect(() => {
+    apiRequest<typeof logs>('/admin/audit-logs?limit=100').then((d) => setLogs(d || []));
+  }, []);
+  return (
+    <div className="space-y-6">
+      <h1 className="font-heading text-3xl font-bold">Immutable Audit Logs</h1>
+      <div className="card-sharp overflow-x-auto">
+        <table className="w-full text-left text-xs">
+          <thead className="border-b border-charcoal/15 bg-neutral-bg uppercase dark:border-charcoal-border dark:bg-charcoal">
+            <tr><th className="p-3">Time (IST)</th><th className="p-3">Role</th><th className="p-3">Action</th><th className="p-3">Entity</th><th className="p-3">Reason</th></tr>
+          </thead>
+          <tbody className="divide-y divide-charcoal/10 dark:divide-charcoal-border">
+            {logs.map((l) => (
+              <tr key={l.id}>
+                <td className="p-3 whitespace-nowrap">{formatDateTimeIST(l.created_at)}</td>
+                <td className="p-3 font-semibold">{l.actor_role}</td>
+                <td className="p-3 font-mono">{l.action}</td>
+                <td className="p-3">{l.entity_type}</td>
+                <td className="p-3">{l.reason || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+export function AdminSettingsPage() {
+  const { user, logoutAll } = useAuth();
+  const [requests, setRequests] = useState<Array<{ id: string; user_id: string; request_type: string; details: string; status: string }>>([]);
+  useEffect(() => {
+    apiRequest<typeof requests>('/admin/data-requests').then((d) => setRequests(d || []));
+  }, []);
+  return (
+    <div className="space-y-6">
+      <h1 className="font-heading text-3xl font-bold">System & Compliance Settings</h1>
+      <div className="card-sharp p-6 space-y-3 text-sm">
+        <p><strong>Administrator:</strong> {user?.email}</p>
+        <button type="button" onClick={logoutAll} className="btn-secondary text-xs uppercase">Revoke All Admin Sessions</button>
+      </div>
+      <div className="card-sharp p-6 space-y-3">
+        <h2 className="font-heading text-xl font-bold">User Data Access / Deletion Requests ({requests.length})</h2>
+        {requests.map((r) => (
+          <div key={r.id} className="border border-charcoal/10 p-3 text-xs flex justify-between dark:border-charcoal-border">
+            <div><p className="font-bold">{r.request_type}</p><p>{r.details}</p></div>
+            <StatusBadge status={r.status} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

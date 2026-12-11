@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: tylosolution-postgres
+    profiles:
+      - local-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-tylosolution}
+    ports:
+      - "${PG_HOST_PORT:-5433}:5432"
+    volumes:
+      - tylo_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tylosolution"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  tylosolution:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+        VITE_RAZORPAY_KEY_ID: ${VITE_RAZORPAY_KEY_ID:-rzp_test_replace_me}
+    image: tylosolution:latest
+    container_name: tylosolution-app
+    env_file:
+      - .env
+    environment:
+      PORT: "8080"
+      FRONTEND_DIST_DIR: /app/frontend_dist
+      STORAGE_LOCAL_ROOT: /app/storage_data
+      APP_URL: ${CONTAINER_APP_URL:-http://localhost:8090}
+      API_URL: ${CONTAINER_API_URL:-http://localhost:8090}
+      FRONTEND_ORIGIN: ${CONTAINER_FRONTEND_ORIGIN:-https://tylosolution.vercel.app,http://localhost:8090}
+      PUBLIC_VERIFY_BASE_URL: ${CONTAINER_VERIFY_URL:-http://localhost:8090/verify}
+    ports:
+      - "${HOST_PORT:-8090}:8080"
+    volumes:
+      - tylo_storage:/app/storage_data
+    restart: unless-stopped
+
+volumes:
+  tylo_storage:
+  tylo_pgdata:

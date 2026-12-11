@@ -1,0 +1,493 @@
+package payments
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-pdf/fpdf"
+	"github.com/google/uuid"
+	"github.com/tylosolution/platform/internal/audit"
+	"github.com/tylosolution/platform/internal/config"
+	"github.com/tylosolution/platform/internal/database"
+	"github.com/tylosolution/platform/internal/domain"
+	"github.com/tylosolution/platform/internal/email"
+	"github.com/tylosolution/platform/internal/storage"
+)
+
+var (
+	ErrConsentRequired      = errors.New("explicit payment & refund policy consent is required")
+	ErrInvalidSignature     = errors.New("invalid Razorpay signature")
+	ErrDuplicateTransaction = errors.New("payment transaction already processed")
+	ErrAmountMismatch       = errors.New("payment amount does not match track enrollment fee")
+	ErrNotRefundable        = errors.New("transaction is not eligible for refund")
+)
+
+type Service struct {
+	store   database.Store
+	cfg     *config.Config
+	storage *storage.Adapter
+	mail    email.Sender
+	audit   *audit.Service
+}
+
+func NewService(store database.Store, cfg *config.Config, stor *storage.Adapter, mailSender email.Sender, auditSvc *audit.Service) *Service {
+	return &Service{store: store, cfg: cfg, storage: stor, mail: mailSender, audit: auditSvc}
+}
+
+func (s *Service) notifyStudent(ctx context.Context, studentID, subject string, tpl email.Template) {
+	if s.mail == nil {
+		return
+	}
+	u, err := s.store.GetUserByID(ctx, studentID)
+	if err != nil || strings.TrimSpace(u.Email) == "" {
+		return
+	}
+	if err := s.mail.SendTemplate(u.Email, subject, tpl); err != nil {
+		slog.Default().Error("email_delivery_failed", "to", u.Email, "subject", subject, "error", err.Error())
+	}
+}
+
+type CreateOrderInput struct {
+	ApplicationID  string `json:"application_id"`
+	AcceptPolicies bool   `json:"accept_policies"`
+	// Client-supplied AmountPaise is intentionally NOT trusted or used for pricing
+	ClientAmountPaise *int64 `json:"amount_paise,omitempty"`
+}
+
+type CreateOrderResponse struct {
+	Order       domain.PaymentOrder `json:"order"`
+	RazorpayKey string              `json:"razorpay_key_id"`
+	TestMode    bool                `json:"test_mode"`
+}
+
+func (s *Service) CreateOrder(ctx context.Context, studentID string, in CreateOrderInput, ip, ua, reqID string) (*CreateOrderResponse, error) {
+	if !in.AcceptPolicies {
+		return nil, ErrConsentRequired
+	}
+	app, err := s.store.GetApplicationByID(ctx, in.ApplicationID)
+	if err != nil {
+		return nil, err
+	}
+	if app.StudentID != studentID {
+		return nil, errors.New("forbidden: application does not belong to student")
+	}
+	if app.PaymentExempt {
+		return nil, errors.New("application is marked payment-exempt")
+	}
+	track, err := s.store.GetTrackByID(ctx, app.TrackID)
+	if err != nil {
+		return nil, err
+	}
+	if in.ClientAmountPaise != nil && *in.ClientAmountPaise != track.EnrollmentPricePaise {
+		return nil, ErrAmountMismatch
+	}
+
+	// Record explicit checkout policy consent
+	policies, _ := s.store.ListActivePolicies(ctx)
+	refundVer := "v1.0"
+	for _, pv := range policies {
+		if pv.PolicyType == "REFUND_POLICY" {
+			refundVer = pv.Version
+		}
+		_ = s.store.RecordConsent(ctx, domain.UserConsent{
+			ID: uuid.NewString(), UserID: studentID, PolicyType: pv.PolicyType, PolicyVersion: pv.Version,
+			Purpose: "PAYMENT_CHECKOUT", IPAddress: ip, UserAgent: ua, AcceptedAt: time.Now().UTC(),
+		})
+	}
+
+	receiptNo := "RCPT-" + strings.ToUpper(uuid.NewString()[:8])
+	rzpOrderID, testMode, err := s.createRazorpayGatewayOrder(track.EnrollmentPricePaise, track.Currency, receiptNo)
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	ord := domain.PaymentOrder{
+		ID:              uuid.NewString(),
+		ApplicationID:   app.ID,
+		StudentID:       studentID,
+		TrackID:         track.ID,
+		RazorpayOrderID: rzpOrderID,
+		AmountPaise:     track.EnrollmentPricePaise, // ALWAYS backend-computed
+		Currency:        track.Currency,
+		Status:          domain.PayCreated,
+		ReceiptNumber:   receiptNo,
+		ConsentAccepted: true,
+		ConsentVersion:  refundVer,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	}
+	created, err := s.store.CreatePaymentOrder(ctx, ord)
+	if err != nil {
+		return nil, err
+	}
+	_, _ = s.store.UpdateApplicationStatus(ctx, app.ID, domain.AppPaymentPending, studentID, "Payment order created", "", nil, "")
+	s.audit.Record(ctx, studentID, string(domain.RoleStudent), "PAYMENT_ORDER_CREATED", "PAYMENT_ORDER", created.ID, nil, map[string]any{
+		"amount_paise": created.AmountPaise, "razorpay_order_id": created.RazorpayOrderID,
+	}, "Checkout initiated", ip, reqID)
+
+	return &CreateOrderResponse{
+		Order:       *created,
+		RazorpayKey: s.cfg.RazorpayKeyID,
+		TestMode:    testMode,
+	}, nil
+}
+
+func (s *Service) createRazorpayGatewayOrder(amountPaise int64, currency, receipt string) (string, bool, error) {
+	// If real live/sandbox credentials are configured (not placeholder), call Razorpay Orders API
+	if s.cfg.RazorpayKeyID != "" && s.cfg.RazorpayKeySecret != "" &&
+		!strings.Contains(s.cfg.RazorpayKeyID, "replace_me") &&
+		!strings.Contains(s.cfg.RazorpayKeySecret, "replace_with") {
+		payload, _ := json.Marshal(map[string]any{
+			"amount":   amountPaise,
+			"currency": currency,
+			"receipt":  receipt,
+		})
+		req, err := http.NewRequest(http.MethodPost, "https://api.razorpay.com/v1/orders", bytes.NewReader(payload))
+		if err != nil {
+			return "", false, err
+		}
+		req.SetBasicAuth(s.cfg.RazorpayKeyID, s.cfg.RazorpayKeySecret)
+		req.Header.Set("Content-Type", "application/json")
+		client := &http.Client{Timeout: 10 * time.Second}
+		resp, err := client.Do(req)
+		if err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode < 300 {
+				var out struct {
+					ID string `json:"id"`
+				}
+				if err := json.NewDecoder(resp.Body).Decode(&out); err == nil && out.ID != "" {
+					return out.ID, strings.HasPrefix(s.cfg.RazorpayKeyID, "rzp_test_"), nil
+				}
+			} else {
+				errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+				slog.Default().Error("razorpay_order_create_failed", "status", resp.StatusCode, "body", strings.TrimSpace(string(errBody)))
+			}
+		} else {
+			slog.Default().Error("razorpay_order_request_error", "error", err.Error())
+		}
+		if s.cfg.AppEnv == "production" {
+			return "", false, errors.New("failed to create payment gateway order")
+		}
+	}
+
+	var rnd [6]byte
+	_, _ = rand.Read(rnd[:])
+	return "order_test_" + hex.EncodeToString(rnd[:]), true, nil
+}
+
+type VerifyPaymentInput struct {
+	RazorpayOrderID   string `json:"razorpay_order_id"`
+	RazorpayPaymentID string `json:"razorpay_payment_id"`
+	RazorpaySignature string `json:"razorpay_signature"`
+}
+
+// VerifyPaymentSignature verifies Razorpay HMAC-SHA256 signature and records the transaction.
+func (s *Service) VerifyPaymentSignature(ctx context.Context, studentID string, in VerifyPaymentInput, ip, reqID string) (*domain.PaymentTransaction, error) {
+	if in.RazorpayOrderID == "" || in.RazorpayPaymentID == "" || in.RazorpaySignature == "" {
+		return nil, ErrInvalidSignature
+	}
+	ord, err := s.store.GetPaymentOrderByRazorpayID(ctx, in.RazorpayOrderID)
+	if err != nil {
+		return nil, err
+	}
+	if ord.StudentID != studentID {
+		return nil, errors.New("forbidden: order belongs to another student")
+	}
+	if !VerifyHMACSHA256(in.RazorpayOrderID+"|"+in.RazorpayPaymentID, in.RazorpaySignature, s.effectiveKeySecret()) {
+		s.audit.Record(ctx, studentID, string(domain.RoleStudent), "PAYMENT_SIGNATURE_FAILED", "PAYMENT_ORDER", ord.ID, nil, nil, "Invalid payment signature", ip, reqID)
+		return nil, ErrInvalidSignature
+	}
+
+	return s.recordCapturedTransaction(ctx, ord, in.RazorpayPaymentID, in.RazorpaySignature, "razorpay_checkout", ip, reqID)
+}
+
+// ProcessWebhook handles Razorpay webhooks with independent HMAC verification and idempotency.
+func (s *Service) ProcessWebhook(ctx context.Context, rawBody []byte, signature, eventID, ip, reqID string) error {
+	secret := s.cfg.RazorpayWebhookSecret
+	if secret == "" {
+		secret = s.effectiveKeySecret()
+	}
+	if !VerifyHMACSHA256(string(rawBody), signature, secret) {
+		return ErrInvalidSignature
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(rawBody, &payload); err != nil {
+		return err
+	}
+	eventType, _ := payload["event"].(string)
+	if eventID == "" {
+		sum := sha256.Sum256(rawBody)
+		eventID = hex.EncodeToString(sum[:])
+	}
+
+	var rzpOrderID, rzpPaymentID string
+	if p, ok := payload["payload"].(map[string]any); ok {
+		if pay, ok := p["payment"].(map[string]any); ok {
+			if ent, ok := pay["entity"].(map[string]any); ok {
+				rzpOrderID, _ = ent["order_id"].(string)
+				rzpPaymentID, _ = ent["id"].(string)
+			}
+		}
+	}
+
+	isNew, err := s.store.RecordWebhookEventIfNew(ctx, eventID, eventType, rzpOrderID, rzpPaymentID, payload, true)
+	if err != nil {
+		return err
+	}
+	if !isNew {
+		return nil // Idempotent duplicate webhook safely ignored
+	}
+
+	if rzpOrderID == "" {
+		return nil
+	}
+	ord, err := s.store.GetPaymentOrderByRazorpayID(ctx, rzpOrderID)
+	if err != nil {
+		return nil
+	}
+
+	switch eventType {
+	case "payment.captured":
+		if _, err := s.recordCapturedTransaction(ctx, ord, rzpPaymentID, signature, "razorpay_webhook", ip, reqID); err != nil && !errors.Is(err, ErrDuplicateTransaction) {
+			return err
+		}
+	case "payment.failed":
+		_ = s.store.UpdatePaymentOrderStatus(ctx, ord.ID, domain.PayFailed)
+		s.audit.Record(ctx, ord.StudentID, "SYSTEM", "PAYMENT_FAILED", "PAYMENT_ORDER", ord.ID, nil, nil, "Webhook payment.failed", ip, reqID)
+	}
+	return nil
+}
+
+func (s *Service) recordCapturedTransaction(ctx context.Context, ord *domain.PaymentOrder, paymentID, sig, method, ip, reqID string) (*domain.PaymentTransaction, error) {
+	if existing, err := s.store.GetPaymentTransactionByOrderID(ctx, ord.ID); err == nil && existing.RazorpayPaymentID == paymentID {
+		return existing, ErrDuplicateTransaction
+	}
+	now := time.Now().UTC()
+	ptx := domain.PaymentTransaction{
+		ID:                uuid.NewString(),
+		OrderID:           ord.ID,
+		StudentID:         ord.StudentID,
+		TrackID:           ord.TrackID,
+		RazorpayOrderID:   ord.RazorpayOrderID,
+		RazorpayPaymentID: paymentID,
+		RazorpaySignature: sig,
+		AmountPaise:       ord.AmountPaise,
+		Currency:          ord.Currency,
+		Status:            domain.PayCaptured,
+		GatewayMethod:     method,
+		VerifiedAt:        &now,
+		CreatedAt:         now,
+	}
+	created, err := s.store.CreatePaymentTransaction(ctx, ptx)
+	if err != nil {
+		if errors.Is(err, database.ErrConflict) {
+			return nil, ErrDuplicateTransaction
+		}
+		return nil, err
+	}
+	_ = s.store.UpdatePaymentOrderStatus(ctx, ord.ID, domain.PayCaptured)
+	// Payment success moves application to PAYMENT_SUCCESSFUL (never automatically ACCEPTED)
+	app, err := s.store.GetApplicationByID(ctx, ord.ApplicationID)
+	if err == nil && app.Status != domain.AppAccepted {
+		if _, uErr := s.store.UpdateApplicationStatus(ctx, ord.ApplicationID, domain.AppPaymentSuccessful, ord.StudentID, "Payment verified; awaiting administrative review", "", nil, ""); uErr != nil {
+			return nil, fmt.Errorf("update application status after payment: %w", uErr)
+		}
+	}
+	s.audit.Record(ctx, ord.StudentID, string(domain.RoleStudent), "PAYMENT_CAPTURED", "PAYMENT_TRANSACTION", created.ID, nil, map[string]any{
+		"amount_paise": created.AmountPaise, "razorpay_payment_id": paymentID,
+	}, "Verified payment captured", ip, reqID)
+
+	trackTitle := "Internship Track"
+	if tr, tErr := s.store.GetTrackByID(ctx, ord.TrackID); tErr == nil {
+		trackTitle = tr.Title
+	}
+	payURL := strings.TrimRight(s.cfg.AppURL, "/") + "/student/dashboard/payments"
+	s.notifyStudent(ctx, ord.StudentID, "TyloSolution Payment Receipt — "+ord.ReceiptNumber, email.Template{
+		Category:    "Payment Confirmation",
+		Heading:     "Enrollment Payment Captured",
+		Greeting:    "Hello,",
+		Intro:       "Your enrollment fee payment has been verified and recorded cleanly. Your application now enters administrative review.",
+		Details: [][2]string{
+			{"Receipt Number", ord.ReceiptNumber},
+			{"Track", trackTitle},
+			{"Amount Paid", fmt.Sprintf("%s %.2f", ord.Currency, float64(ord.AmountPaise)/100.0)},
+			{"Razorpay Order ID", ord.RazorpayOrderID},
+			{"Payment ID", paymentID},
+			{"Status", "CAPTURED"},
+		},
+		ActionLabel: "View Payment & Receipt",
+		ActionURL:   payURL,
+		Note:        "Payment capture and admissions acceptance are separate events. Your PDF receipt is available inside the Payments tab.",
+	})
+	return created, nil
+}
+
+func (s *Service) RequestRefund(ctx context.Context, studentID, txID, reason, ip, reqID string) (*domain.RefundRequest, error) {
+	if strings.TrimSpace(reason) == "" {
+		return nil, errors.New("refund reason is required")
+	}
+	ptx, err := s.store.GetPaymentTransactionByID(ctx, txID)
+	if err != nil {
+		return nil, err
+	}
+	if ptx.StudentID != studentID {
+		return nil, errors.New("forbidden")
+	}
+	if ptx.Status != domain.PayCaptured {
+		return nil, ErrNotRefundable
+	}
+	req := domain.RefundRequest{
+		ID:                   uuid.NewString(),
+		TransactionID:        ptx.ID,
+		OrderID:              ptx.OrderID,
+		StudentID:            studentID,
+		RequestedAmountPaise: ptx.AmountPaise,
+		Reason:               strings.TrimSpace(reason),
+		Status:               "PENDING",
+		CreatedAt:            time.Now().UTC(),
+	}
+	created, err := s.store.CreateRefundRequest(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	s.audit.Record(ctx, studentID, string(domain.RoleStudent), "REFUND_REQUESTED", "REFUND_REQUEST", created.ID, nil, map[string]any{"amount_paise": req.RequestedAmountPaise}, reason, ip, reqID)
+	return created, nil
+}
+
+func (s *Service) ReviewRefund(ctx context.Context, adminID, refundReqID string, approve bool, reviewReason, ip, reqID string) (*domain.RefundRequest, error) {
+	if strings.TrimSpace(reviewReason) == "" {
+		return nil, errors.New("review reason is required")
+	}
+	rr, err := s.store.GetRefundRequestByID(ctx, refundReqID)
+	if err != nil {
+		return nil, err
+	}
+	if rr.Status != "PENDING" {
+		return nil, errors.New("refund request has already been processed")
+	}
+	if !approve {
+		updated, err := s.store.UpdateRefundRequestStatus(ctx, rr.ID, "REJECTED", adminID, reviewReason, nil)
+		s.audit.Record(ctx, adminID, string(domain.RoleAdmin), "REFUND_REJECTED", "REFUND_REQUEST", rr.ID, nil, nil, reviewReason, ip, reqID)
+		if err == nil {
+			s.notifyStudent(ctx, rr.StudentID, "TyloSolution Refund Request Update", email.Template{
+				Category:    "Refund Status",
+				Heading:     "Refund Request Declined",
+				Greeting:    "Hello,",
+				Intro:       "Your refund request has been reviewed by the TyloSolution Finance Team.",
+				Details: [][2]string{
+					{"Request ID", rr.ID},
+					{"Amount", fmt.Sprintf("INR %.2f", float64(rr.RequestedAmountPaise)/100.0)},
+					{"Status", "REJECTED"},
+					{"Reason", reviewReason},
+				},
+				ActionLabel: "Open Payments Portal",
+				ActionURL:   strings.TrimRight(s.cfg.AppURL, "/") + "/student/dashboard/payments",
+			})
+		}
+		return updated, err
+	}
+
+	rzpRefundID := "rfnd_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:14]
+	rtx := &domain.RefundTransaction{
+		ID:               uuid.NewString(),
+		RefundRequestID:  rr.ID,
+		TransactionID:    rr.TransactionID,
+		RazorpayRefundID: rzpRefundID,
+		AmountPaise:      rr.RequestedAmountPaise,
+		Status:           "PROCESSED",
+		ProcessedAt:      time.Now().UTC(),
+		CreatedAt:        time.Now().UTC(),
+	}
+	updated, err := s.store.UpdateRefundRequestStatus(ctx, rr.ID, "PROCESSED", adminID, reviewReason, rtx)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.store.UpdatePaymentOrderStatus(ctx, rr.OrderID, domain.PayRefunded)
+	s.audit.Record(ctx, adminID, string(domain.RoleAdmin), "REFUND_APPROVED", "REFUND_REQUEST", rr.ID, nil, map[string]any{"razorpay_refund_id": rzpRefundID, "amount_paise": rr.RequestedAmountPaise}, reviewReason, ip, reqID)
+	s.notifyStudent(ctx, rr.StudentID, "TyloSolution Refund Processed — "+rzpRefundID, email.Template{
+		Category:    "Refund Confirmation",
+		Heading:     "Refund Approved & Processed",
+		Greeting:    "Hello,",
+		Intro:       "Your refund request has been approved and processed through our payment ledger.",
+		Details: [][2]string{
+			{"Refund Reference", rzpRefundID},
+			{"Amount", fmt.Sprintf("INR %.2f", float64(rr.RequestedAmountPaise)/100.0)},
+			{"Status", "PROCESSED"},
+			{"Note", reviewReason},
+		},
+		ActionLabel: "View Transaction History",
+		ActionURL:   strings.TrimRight(s.cfg.AppURL, "/") + "/student/dashboard/payments",
+	})
+	return updated, nil
+}
+
+func (s *Service) GenerateReceiptPDF(ord *domain.PaymentOrder, tx *domain.PaymentTransaction, studentName, trackTitle string) ([]byte, error) {
+	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf.AddPage()
+	pdf.SetFillColor(118, 43, 66)
+	pdf.Rect(0, 0, 210, 32, "F")
+	pdf.SetTextColor(255, 255, 255)
+	pdf.SetFont("Times", "B", 18)
+	pdf.SetXY(15, 10)
+	pdf.Cell(180, 10, "TYLOSOLUTION — OFFICIAL PAYMENT RECEIPT")
+
+	pdf.SetTextColor(25, 25, 25)
+	pdf.SetFont("Helvetica", "", 11)
+	y := 45.0
+	lines := [][2]string{
+		{"Receipt Number", ord.ReceiptNumber},
+		{"Student Name", studentName},
+		{"Internship Track", trackTitle},
+		{"Razorpay Order ID", ord.RazorpayOrderID},
+		{"Razorpay Payment ID", tx.RazorpayPaymentID},
+		{"Amount Paid", fmt.Sprintf("%s %.2f", ord.Currency, float64(ord.AmountPaise)/100.0)},
+		{"Status", string(ord.Status)},
+		{"Verified At (IST)", tx.CreatedAt.In(time.FixedZone("IST", 5*3600+1800)).Format("02 Jan 2006 15:04 IST")},
+	}
+	for _, pair := range lines {
+		pdf.SetFont("Helvetica", "B", 10)
+		pdf.SetXY(15, y)
+		pdf.Cell(55, 8, pair[0]+":")
+		pdf.SetFont("Helvetica", "", 10)
+		pdf.Cell(125, 8, pair[1])
+		y += 9
+	}
+	var buf bytes.Buffer
+	if err := pdf.Output(&buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func (s *Service) effectiveKeySecret() string {
+	if s.cfg.RazorpayKeySecret != "" {
+		return s.cfg.RazorpayKeySecret
+	}
+	return "test_razorpay_secret"
+}
+
+func ComputeSignature(payload, secret string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(payload))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func VerifyHMACSHA256(payload, providedSig, secret string) bool {
+	expected := ComputeSignature(payload, secret)
+	return hmac.Equal([]byte(expected), []byte(strings.ToLower(strings.TrimSpace(providedSig))))
+}
