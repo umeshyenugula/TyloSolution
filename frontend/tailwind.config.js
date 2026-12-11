@@ -5,49 +5,65 @@ export default {
   theme: {
     extend: {
       colors: {
-        cobalt: {
-          DEFAULT: '#0009F2',
-          dark: '#0007C8',
-          light: '#3B44FF',
-          muted: '#DCE0FF',
+        // Vestris + Ouro unified palette
+        moss: {
+          DEFAULT: '#62644E',
+          dark: '#4D4F3D',
+          light: '#7A7D62',
+          muted: '#E7E8DF',
         },
-        stone: {
-          DEFAULT: '#EEECE9',
-          card: '#FFFFFF',
-          border: '#D6D3CD',
+        parchment: {
+          DEFAULT: '#F2EFE5',
+          card: '#FCFBF4',
+          soft: '#EBE7DA',
+          stone: '#DDDBD6',
         },
-        // Remap institutional semantic keys to the Brikken+Co Cobalt/Stone/Ink system across all views
+        vermilion: {
+          DEFAULT: '#E8361E',
+          dark: '#C72B15',
+        },
+        espresso: {
+          DEFAULT: '#2B2927',
+          muted: '#6B6761',
+        },
+        // Remap semantic brand keys across dashboards cleanly
         maroon: {
-          DEFAULT: '#0009F2',
-          dark: '#0007C8',
-          light: '#3B44FF',
+          DEFAULT: '#62644E',
+          dark: '#4D4F3D',
+          light: '#7A7D62',
         },
         charcoal: {
-          DEFAULT: '#0A0A0A',
-          surface: '#141414',
-          border: '#262626',
+          DEFAULT: '#1A1918',
+          surface: '#22211E',
+          border: '#34322D',
         },
         gold: {
-          DEFAULT: '#0009F2',
-          muted: '#9AA1FF',
+          DEFAULT: '#62644E',
+          muted: '#A3A68B',
         },
-        'neutral-bg': '#EEECE9',
+        'neutral-bg': '#F2EFE5',
       },
       fontFamily: {
         sans: ['"Geist"', 'system-ui', 'sans-serif'],
-        heading: ['"Geist"', 'system-ui', 'sans-serif'],
+        serif: ['"Instrument Serif"', 'Georgia', 'serif'],
+        heading: ['"Instrument Serif"', 'Georgia', 'serif'],
+        studio: ['"Space Grotesk"', '"Geist"', 'sans-serif'],
         mono: ['"Sometype Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
-        display: ['"Anton"', '"Geist"', 'sans-serif'],
         certificate: ['"Bonheur Royale"', 'cursive'],
       },
       animation: {
-        'spin-slow': 'spin 42s linear infinite',
-        'spin-reverse': 'spinReverse 56s linear infinite',
+        'spin-slow': 'spin 44s linear infinite',
+        'spin-reverse': 'spinReverse 58s linear infinite',
+        marquee: 'ouroMarquee 28s linear infinite',
       },
       keyframes: {
         spinReverse: {
           from: { transform: 'rotate(360deg)' },
           to: { transform: 'rotate(0deg)' },
+        },
+        ouroMarquee: {
+          '0%': { transform: 'translateX(0%)' },
+          '100%': { transform: 'translateX(-50%)' },
         },
       },
     },

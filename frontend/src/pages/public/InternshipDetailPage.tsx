@@ -5,7 +5,7 @@ import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { Assignment, CourseModule, InternshipTrack } from '../../types';
 import { formatCurrencyINR, formatDateIST } from '../../utils/format';
-import { ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
+import { ErrorBanner, LoadingPanel } from '../../components/UI';
 
 export function InternshipDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -75,7 +75,7 @@ export function InternshipDetailPage() {
           <div className="card-sharp p-8">
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-xs font-bold uppercase tracking-widest text-maroon dark:text-gold">{track.domain}</span>
-              <StatusBadge status={track.status} />
+              <span className="rounded-full bg-[#EBE7DA] px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-[#2B2927]/75 dark:bg-white/10 dark:text-white/75">{track.duration_label}</span>
             </div>
             <h1 className="mt-3 font-heading text-3xl font-bold sm:text-4xl">{track.title}</h1>
             <p className="mt-4 text-sm leading-relaxed text-charcoal/80 dark:text-white/80">{track.description}</p>

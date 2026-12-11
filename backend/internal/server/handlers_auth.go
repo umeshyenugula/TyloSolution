@@ -21,13 +21,31 @@ import (
 // Note: chi.Router has Post (not POST). Let's make sure router.go used Post everywhere — wait, let's check line 153 of router.go!
 // We will fix adm.POST -> adm.Post right after writing handlers.
 
-func (a *App) setAuthCookies(w http.ResponseWriter, rawToken string) {
-	sameSite := http.SameSiteLaxMode
+func (a *App) cookieSameSiteMode() http.SameSite {
 	if strings.EqualFold(a.Cfg.CookieSameSite, "None") {
-		sameSite = http.SameSiteNoneMode
-	} else if strings.EqualFold(a.Cfg.CookieSameSite, "Strict") {
-		sameSite = http.SameSiteStrictMode
+		return http.SameSiteNoneMode
 	}
+	if strings.EqualFold(a.Cfg.CookieSameSite, "Strict") {
+		return http.SameSiteStrictMode
+	}
+	return http.SameSiteLaxMode
+}
+
+func (a *App) setCSRFCookie(w http.ResponseWriter, csrfTok string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     middleware.CSRFCookieName,
+		Value:    csrfTok,
+		Path:     "/",
+		HttpOnly: false,
+		Secure:   a.Cfg.CookieSecure,
+		SameSite: a.cookieSameSiteMode(),
+		MaxAge:   int(a.Cfg.SessionTTL.Seconds()),
+	})
+	w.Header().Set(middleware.CSRFHeaderName, csrfTok)
+}
+
+func (a *App) setAuthCookies(w http.ResponseWriter, rawToken string) string {
+	sameSite := a.cookieSameSiteMode()
 	http.SetCookie(w, &http.Cookie{
 		Name:     middleware.SessionCookieName,
 		Value:    rawToken,
@@ -38,18 +56,12 @@ func (a *App) setAuthCookies(w http.ResponseWriter, rawToken string) {
 		MaxAge:   int(a.Cfg.SessionTTL.Seconds()),
 	})
 	csrfTok, _ := auth.GenerateOpaqueToken()
-	http.SetCookie(w, &http.Cookie{
-		Name:     middleware.CSRFCookieName,
-		Value:    csrfTok,
-		Path:     "/",
-		HttpOnly: false, // readable by frontend JS for X-CSRF-Token header
-		Secure:   a.Cfg.CookieSecure,
-		SameSite: sameSite,
-		MaxAge:   int(a.Cfg.SessionTTL.Seconds()),
-	})
+	a.setCSRFCookie(w, csrfTok)
+	return csrfTok
 }
 
 func (a *App) clearAuthCookies(w http.ResponseWriter) {
+	sameSite := a.cookieSameSiteMode()
 	for _, name := range []string{middleware.SessionCookieName, middleware.CSRFCookieName} {
 		http.SetCookie(w, &http.Cookie{
 			Name:     name,
@@ -57,6 +69,7 @@ func (a *App) clearAuthCookies(w http.ResponseWriter) {
 			Path:     "/",
 			HttpOnly: name == middleware.SessionCookieName,
 			Secure:   a.Cfg.CookieSecure,
+			SameSite: sameSite,
 			MaxAge:   -1,
 		})
 	}
@@ -133,10 +146,11 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "Invalid email or password")
 		return
 	}
-	a.setAuthCookies(w, res.RawToken)
+	csrfTok := a.setAuthCookies(w, res.RawToken)
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"user":         res.User,
 		"display_name": res.DisplayName,
+		"csrf_token":   csrfTok,
 	}, "Login successful")
 }
 
@@ -167,8 +181,12 @@ func (a *App) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	csrfCookie, _ := r.Cookie(middleware.CSRFCookieName)
 	csrfVal := ""
-	if csrfCookie != nil {
+	if csrfCookie != nil && csrfCookie.Value != "" {
 		csrfVal = csrfCookie.Value
+		w.Header().Set(middleware.CSRFHeaderName, csrfVal)
+	} else {
+		csrfVal, _ = auth.GenerateOpaqueToken()
+		a.setCSRFCookie(w, csrfVal)
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{
 		"user":         u,

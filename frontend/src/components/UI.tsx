@@ -1,19 +1,43 @@
-import React from 'react';
+import React, { useState } from 'react';
 
-export function BrandLogo({ compact = false, showSub = false }: { compact?: boolean; showSub?: boolean }) {
+export function BrandLogo({ compact = false, badgeText }: { compact?: boolean; badgeText?: string }) {
+  const [imgError, setImgError] = useState(false);
+
   return (
-    <div className="inline-flex items-center gap-2 select-none min-w-0">
-      <div className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-[5px] bg-[#0009F2] text-white">
-        <span className="font-sans text-sm sm:text-base font-bold tracking-tight">T</span>
+    <div className="inline-flex items-center gap-2.5 select-none min-w-0">
+      {/* Dedicated Website Logo Holder (loads /logo.png if present, or crisp architectural mark) */}
+      <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-[#2B2927]/15 bg-[#FCFBF4] shadow-sm dark:border-white/15 dark:bg-[#22211E]">
+        {!imgError ? (
+          <img
+            src="/logo.png"
+            alt="TyloSolution Logo"
+            className="h-full w-full object-contain p-1"
+            onError={() => setImgError(true)}
+          />
+        ) : (
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 28 28"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            className="h-5 w-5 text-[#2B2927] dark:text-[#F2EFE5]"
+            aria-hidden="true"
+          >
+            <path d="M14 4.5L6 23.5M14 4.5L22 23.5" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+            <path d="M9 17C11.8 15.2 16.2 15.2 19 17" stroke="#62644E" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="14" cy="4.5" r="2" fill="#E8361E" />
+          </svg>
+        )}
       </div>
       {!compact && (
-        <div className="leading-none min-w-0">
-          <span className="block font-sans text-base sm:text-lg font-bold tracking-[-0.03em] text-black dark:text-white truncate">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-serif italic text-xl sm:text-2xl tracking-[-0.02em] text-[#2B2927] dark:text-[#F2EFE5] truncate">
             TyloSolution
           </span>
-          {showSub && (
-            <span className="hidden sm:block font-mono text-[9px] uppercase tracking-[0.14em] text-black/50 dark:text-white/50">
-              Internship Ecosystem
+          {badgeText && (
+            <span className="hidden sm:inline-block rounded-full border border-[#2B2927]/20 px-2.5 py-0.5 font-sans text-[11px] font-medium text-[#2B2927]/75 dark:border-white/20 dark:text-white/75">
+              {badgeText}
             </span>
           )}
         </div>
@@ -24,18 +48,18 @@ export function BrandLogo({ compact = false, showSub = false }: { compact?: bool
 
 export function StatusBadge({ status }: { status: string }) {
   const s = (status || '').toUpperCase();
-  let cls = 'bg-black/[0.06] text-black dark:bg-white/10 dark:text-white border border-black/10 dark:border-white/10';
-  if (['ACCEPTED', 'ACTIVE', 'VALID', 'CAPTURED', 'COMPLETED', 'APPROVED', 'PROCESSED', 'PUBLISHED', 'DIAMOND'].includes(s)) {
-    cls = 'bg-emerald-600/10 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 border border-emerald-700/25';
-  } else if (['REJECTED', 'REVOKED', 'FAILED', 'SUSPENDED', 'NOT_FOUND', 'NOT_QUALIFIED'].includes(s)) {
-    cls = 'bg-red-600/10 text-red-800 dark:bg-red-500/20 dark:text-red-300 border border-red-700/25';
-  } else if (['PAYMENT_PENDING', 'UNDER_REVIEW', 'SUBMITTED', 'RESUBMITTED', 'PENDING', 'IN_PROGRESS', 'GOLD'].includes(s)) {
-    cls = 'bg-amber-500/15 text-amber-900 dark:bg-amber-400/20 dark:text-amber-300 border border-amber-600/30';
+  let cls = 'bg-[#EBE7DA] text-[#2B2927] border border-[#2B2927]/15 dark:bg-white/10 dark:text-white dark:border-white/15';
+  if (['ACCEPTED', 'ACTIVE', 'VALID', 'CAPTURED', 'COMPLETED', 'APPROVED', 'PROCESSED', 'PUBLISHED', 'RESOLVED', 'CLOSED', 'DIAMOND'].includes(s)) {
+    cls = 'bg-[#62644E]/15 text-[#3F4231] border border-[#62644E]/30 dark:bg-[#7A7D62]/25 dark:text-[#DDE0CE] dark:border-[#7A7D62]/40';
+  } else if (['REJECTED', 'REVOKED', 'FAILED', 'SUSPENDED', 'NOT_FOUND', 'NOT_QUALIFIED', 'DISPUTED'].includes(s)) {
+    cls = 'bg-[#E8361E]/10 text-[#B32411] border border-[#E8361E]/25 dark:bg-[#E8361E]/20 dark:text-[#FF8A7A]';
+  } else if (['OPEN', 'PAYMENT_PENDING', 'UNDER_REVIEW', 'SUBMITTED', 'RESUBMITTED', 'PENDING', 'IN_PROGRESS', 'GOLD'].includes(s)) {
+    cls = 'bg-amber-600/10 text-amber-900 border border-amber-700/25 dark:bg-amber-500/20 dark:text-amber-300';
   } else if (['PAYMENT_SUCCESSFUL', 'EVALUATED', 'SILVER', 'BRONZE'].includes(s)) {
-    cls = 'bg-[#0009F2]/10 text-[#0009F2] dark:bg-[#0009F2]/25 dark:text-[#9AA1FF] border border-[#0009F2]/25';
+    cls = 'bg-[#2B2927]/10 text-[#2B2927] border border-[#2B2927]/20 dark:bg-white/15 dark:text-white';
   }
   return (
-    <span className={`inline-block rounded-[4px] px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.08em] ${cls}`}>
+    <span className={`inline-block rounded-full px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-[0.06em] ${cls}`}>
       {s.replace(/_/g, ' ')}
     </span>
   );
@@ -43,8 +67,8 @@ export function StatusBadge({ status }: { status: string }) {
 
 export function LoadingPanel({ label = 'Loading records...' }: { label?: string }) {
   return (
-    <div className="card-sharp p-8 text-center font-mono text-xs uppercase tracking-wider text-black/65 dark:text-white/65">
-      <div className="mx-auto mb-3 h-5 w-5 animate-spin rounded-full border-2 border-[#0009F2] border-t-transparent" />
+    <div className="card-sharp p-8 text-center font-mono text-xs uppercase tracking-wider text-[#2B2927]/65 dark:text-white/65">
+      <div className="mx-auto mb-3 h-5 w-5 animate-spin rounded-full border-2 border-[#62644E] border-t-transparent" />
       {label}
     </div>
   );
@@ -53,8 +77,8 @@ export function LoadingPanel({ label = 'Loading records...' }: { label?: string 
 export function EmptyPanel({ title, subtitle }: { title: string; subtitle?: string }) {
   return (
     <div className="card-sharp p-8 text-center">
-      <p className="font-heading text-lg font-semibold text-black dark:text-white">{title}</p>
-      {subtitle && <p className="mt-1.5 text-sm text-black/60 dark:text-white/60">{subtitle}</p>}
+      <p className="font-serif text-2xl text-[#2B2927] dark:text-[#F2EFE5]">{title}</p>
+      {subtitle && <p className="mt-1.5 text-sm text-[#2B2927]/65 dark:text-white/65">{subtitle}</p>}
     </div>
   );
 }
@@ -62,8 +86,56 @@ export function EmptyPanel({ title, subtitle }: { title: string; subtitle?: stri
 export function ErrorBanner({ message }: { message: string }) {
   if (!message) return null;
   return (
-    <div role="alert" className="rounded-[6px] border border-red-700/35 bg-red-600/10 px-4 py-3 text-sm text-red-800 dark:text-red-300">
+    <div role="alert" className="rounded-[8px] border border-[#E8361E]/30 bg-[#E8361E]/10 px-4 py-3 text-sm text-[#A6210F] dark:text-[#FF8A7A]">
       {message}
+    </div>
+  );
+}
+
+export function PaginationBar({
+  total,
+  limit,
+  offset,
+  onOffsetChange,
+}: {
+  total: number;
+  limit: number;
+  offset: number;
+  onOffsetChange: (nextOffset: number) => void;
+}) {
+  if (total <= 0) return null;
+  const pageSize = Math.max(1, limit);
+  const currentPage = Math.floor(offset / pageSize) + 1;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const start = offset + 1;
+  const end = Math.min(total, offset + pageSize);
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-charcoal/10 pt-3 text-xs dark:border-charcoal-border">
+      <p className="font-mono text-[11px] text-charcoal/70 dark:text-white/70">
+        Showing {start}–{end} of {total} (offset {offset}, limit {pageSize})
+      </p>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          disabled={offset <= 0}
+          onClick={() => onOffsetChange(Math.max(0, offset - pageSize))}
+          className="btn-secondary px-3 py-1 text-xs disabled:opacity-40"
+        >
+          Previous
+        </button>
+        <span className="font-mono text-[11px]">
+          Page {currentPage} / {totalPages}
+        </span>
+        <button
+          type="button"
+          disabled={offset + pageSize >= total}
+          onClick={() => onOffsetChange(offset + pageSize)}
+          className="btn-secondary px-3 py-1 text-xs disabled:opacity-40"
+        >
+          Next
+        </button>
+      </div>
     </div>
   );
 }

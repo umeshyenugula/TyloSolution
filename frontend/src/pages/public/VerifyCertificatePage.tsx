@@ -104,11 +104,51 @@ export function VerifyCertificatePage() {
                 </div>
               )}
 
-              <div className="border border-gold/60 bg-neutral-bg p-6 text-center dark:bg-charcoal">
-                <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-charcoal/60 dark:text-white/60">Awarded To</p>
-                <p className="mt-1 font-certificate text-5xl text-maroon dark:text-gold-muted">{result.student_name}</p>
-                <p className="mt-3 text-xs uppercase tracking-wider text-charcoal/60 dark:text-white/60">Internship Track</p>
-                <p className="mt-1 font-certificate text-3xl text-charcoal dark:text-white">{result.track_title}</p>
+              {/* Portrait Ivory Parchment Certificate Preview matching official PDF layout */}
+              <div className="mx-auto max-w-md border border-[#B8B4AC] bg-[#FAF8F3] p-3 text-center text-[#1F1E1C] shadow-sm">
+                <div className="relative border border-[#B8B4AC]/80 px-6 py-9">
+                  {/* Minimalist corner ornament markers */}
+                  <span className="pointer-events-none absolute left-1.5 top-1.5 h-3 w-3 border-l border-t border-[#9D988E]" />
+                  <span className="pointer-events-none absolute right-1.5 top-1.5 h-3 w-3 border-r border-t border-[#9D988E]" />
+                  <span className="pointer-events-none absolute bottom-1.5 left-1.5 h-3 w-3 border-b border-l border-[#9D988E]" />
+                  <span className="pointer-events-none absolute bottom-1.5 right-1.5 h-3 w-3 border-b border-r border-[#9D988E]" />
+
+                  <p className="font-sans text-xs tracking-[0.14em] text-[#3F3D39]">TyloSolution</p>
+                  <p className="mt-3 font-serif text-3xl leading-tight tracking-tight text-[#1F1E1C]">
+                    Internship Completion
+                    <br />
+                    Certificate
+                  </p>
+
+                  <p className="mt-6 text-xs text-[#57534E]">Proudly presented to</p>
+                  <p className="mt-2 font-serif text-4xl tracking-tight text-[#1A1917]">{result.student_name}</p>
+                  <div className="mx-auto mt-2.5 w-3/4 border-b border-dotted border-[#B8B4AC]" />
+
+                  <p className="mt-5 text-xs leading-relaxed text-[#44403C]">
+                    For successfully completing the structured internship in{' '}
+                    <strong className="font-semibold text-[#1F1E1C]">{result.track_title}</strong> at TyloSolution,
+                    achieving <strong className="font-semibold text-[#1F1E1C]">{result.achievement_level}</strong> standing.
+                  </p>
+
+                  {result.duration && (
+                    <p className="mt-4 text-[11px] font-semibold text-[#2B2927]">
+                      Internship Duration: {result.duration}
+                    </p>
+                  )}
+
+                  <div className="mt-8 grid grid-cols-2 gap-4 pt-3 text-[11px] text-[#44403C]">
+                    <div>
+                      <p className="font-semibold text-[#1F1E1C]">Director of Programmes</p>
+                      <div className="my-1.5 border-b border-dotted border-[#B8B4AC]" />
+                      <p className="text-[10px]">TyloSolution Board</p>
+                    </div>
+                    <div>
+                      <p className="font-mono text-[10px] font-semibold text-[#1F1E1C]">Serial {result.cid}</p>
+                      <div className="my-1.5 border-b border-dotted border-[#B8B4AC]" />
+                      <p className="text-[10px]">Certified {formatDateIST(result.issue_date)}</p>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <dl className="grid gap-4 sm:grid-cols-2 text-sm">

@@ -15,6 +15,7 @@ import (
 	"github.com/tylosolution/platform/internal/evaluations"
 	"github.com/tylosolution/platform/internal/httpx"
 	"github.com/tylosolution/platform/internal/middleware"
+	"github.com/tylosolution/platform/internal/payments"
 )
 
 func (a *App) handleAdminAnalytics(w http.ResponseWriter, r *http.Request) {
@@ -87,6 +88,9 @@ func (a *App) handleAdminCreateInternship(w http.ResponseWriter, r *http.Request
 	}
 	if in.Status == "" {
 		in.Status = domain.TrackDraft
+	}
+	if in.LearningOutcomes == nil {
+		in.LearningOutcomes = []string{}
 	}
 	tr := domain.InternshipTrack{
 		ID: uuid.NewString(), Title: strings.TrimSpace(in.Title), Slug: strings.ToLower(strings.TrimSpace(in.Slug)),
@@ -347,16 +351,57 @@ func (a *App) handleAdminCreateEvaluator(w http.ResponseWriter, r *http.Request)
 		httpx.Error(w, http.StatusBadRequest, "INVALID_JSON", "Invalid evaluator payload")
 		return
 	}
-	ev, invToken, err := a.Auth.CreateEvaluatorInvite(r.Context(), u.ID, in.Email, in.FullName, in.Phone, in.Designation, in.Bio, middleware.ClientIP(r), middleware.GetRequestID(r.Context()))
+	res, err := a.Auth.CreateEvaluatorInvite(r.Context(), u.ID, in.Email, in.FullName, in.Phone, in.Designation, in.Bio, middleware.ClientIP(r), middleware.GetRequestID(r.Context()))
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "CREATE_FAILED", err.Error())
 		return
 	}
-	data := map[string]any{"evaluator": ev}
-	if invToken != "" {
-		data["invitation_token"] = invToken
+	data := map[string]any{
+		"evaluator":  res.User,
+		"email_sent": res.EmailSent,
 	}
-	httpx.JSON(w, http.StatusCreated, data, "Evaluator account provisioned and invitation dispatched")
+	if res.EmailError != "" {
+		data["email_error"] = res.EmailError
+	}
+	if res.InvitationToken != "" {
+		data["invitation_token"] = res.InvitationToken
+	}
+	if res.InviteURL != "" {
+		data["invite_url"] = res.InviteURL
+	}
+	msg := "Evaluator account provisioned and invitation dispatched"
+	if !res.EmailSent {
+		msg = "Evaluator provisioned, but email dispatch encountered an error"
+	}
+	httpx.JSON(w, http.StatusCreated, data, msg)
+}
+
+func (a *App) handleAdminResendEvaluatorInvite(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r.Context())
+	evalID := chi.URLParam(r, "id")
+	res, err := a.Auth.ResendEvaluatorInvite(r.Context(), u.ID, evalID, middleware.ClientIP(r), middleware.GetRequestID(r.Context()))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "RESEND_FAILED", err.Error())
+		return
+	}
+	data := map[string]any{
+		"evaluator":  res.User,
+		"email_sent": res.EmailSent,
+	}
+	if res.EmailError != "" {
+		data["email_error"] = res.EmailError
+	}
+	if res.InvitationToken != "" {
+		data["invitation_token"] = res.InvitationToken
+	}
+	if res.InviteURL != "" {
+		data["invite_url"] = res.InviteURL
+	}
+	msg := "Evaluator invitation re-dispatched"
+	if !res.EmailSent {
+		msg = "Invitation refreshed, but email dispatch encountered an error"
+	}
+	httpx.JSON(w, http.StatusOK, data, msg)
 }
 
 func (a *App) handleAdminAssignEvaluatorTrack(w http.ResponseWriter, r *http.Request) {
@@ -398,12 +443,37 @@ func (a *App) handleAdminRevokeEvaluatorTrack(w http.ResponseWriter, r *http.Req
 	httpx.JSON(w, http.StatusOK, nil, "Evaluator track assignment removed")
 }
 
+func parsePageParams(r *http.Request) (limit, offset int, paged bool) {
+	limit = 10
+	offset = 0
+	if l := r.URL.Query().Get("limit"); l != "" {
+		if v, err := strconv.Atoi(l); err == nil {
+			limit = v
+		}
+	}
+	if o := r.URL.Query().Get("offset"); o != "" {
+		if v, err := strconv.Atoi(o); err == nil {
+			offset = v
+		}
+	}
+	limit, offset = database.ClampPage(limit, offset)
+	paged = r.URL.Query().Get("paged") == "1"
+	return limit, offset, paged
+}
+
 func (a *App) handleAdminListStudents(w http.ResponseWriter, r *http.Request) {
 	search := r.URL.Query().Get("search")
 	trackID := r.URL.Query().Get("track_id")
-	list, err := a.Store.ListStudents(r.Context(), search, trackID)
+	limit, offset, paged := parsePageParams(r)
+	list, total, err := a.Store.ListStudentsPaged(r.Context(), search, trackID, limit, offset)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "LIST_FAILED", "Failed to load students")
+		return
+	}
+	if paged {
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"items": list, "total": total, "limit": limit, "offset": offset,
+		}, "Students loaded")
 		return
 	}
 	httpx.JSON(w, http.StatusOK, list, "Students loaded")
@@ -486,29 +556,38 @@ func (a *App) handleAdminRejectApplication(w http.ResponseWriter, r *http.Reques
 
 func (a *App) handleAdminListSubmissions(w http.ResponseWriter, r *http.Request) {
 	trackID := r.URL.Query().Get("track_id")
-	var tracks []domain.InternshipTrack
-	if trackID != "" {
-		if tr, err := a.Store.GetTrackByID(r.Context(), trackID); err == nil {
-			tracks = []domain.InternshipTrack{*tr}
-		}
-	} else {
-		tracks, _ = a.Store.ListTracks(r.Context(), database.TrackFilter{IncludeAll: true})
+	limit, offset, paged := parsePageParams(r)
+	subs, total, err := a.Store.ListSubmissionsPaged(r.Context(), trackID, limit, offset)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "LIST_FAILED", "Failed to load submissions")
+		return
 	}
-	out := []map[string]any{}
-	for _, tr := range tracks {
-		subs, _ := a.Store.ListTrackSubmissions(r.Context(), tr.ID)
-		for _, sub := range subs {
-			eval, _ := a.Store.GetOfficialEvaluation(r.Context(), sub.AssignmentID, sub.StudentID)
-			asgn, _ := a.Store.GetAssignmentByID(r.Context(), sub.AssignmentID)
-			hist, _ := a.Store.ListEvaluationHistory(r.Context(), sub.AssignmentID, sub.StudentID)
-			out = append(out, map[string]any{
-				"track":      tr.Title,
-				"submission": sub,
-				"assignment": asgn,
-				"evaluation": eval,
-				"history":    hist,
-			})
+	trackTitles := map[string]string{}
+	out := make([]map[string]any, 0, len(subs))
+	for _, sub := range subs {
+		title, ok := trackTitles[sub.TrackID]
+		if !ok {
+			if tr, tErr := a.Store.GetTrackByID(r.Context(), sub.TrackID); tErr == nil {
+				title = tr.Title
+			}
+			trackTitles[sub.TrackID] = title
 		}
+		eval, _ := a.Store.GetOfficialEvaluation(r.Context(), sub.AssignmentID, sub.StudentID)
+		asgn, _ := a.Store.GetAssignmentByID(r.Context(), sub.AssignmentID)
+		hist, _ := a.Store.ListEvaluationHistory(r.Context(), sub.AssignmentID, sub.StudentID)
+		out = append(out, map[string]any{
+			"track":      title,
+			"submission": sub,
+			"assignment": asgn,
+			"evaluation": eval,
+			"history":    hist,
+		})
+	}
+	if paged {
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"items": out, "total": total, "limit": limit, "offset": offset,
+		}, "Submissions loaded")
+		return
 	}
 	httpx.JSON(w, http.StatusOK, out, "Submissions loaded")
 }
@@ -530,7 +609,19 @@ func (a *App) handleAdminOverrideEvaluation(w http.ResponseWriter, r *http.Reque
 }
 
 func (a *App) handleAdminListPayments(w http.ResponseWriter, r *http.Request) {
-	list, err := a.Store.ListAllPayments(r.Context())
+	limit, offset, paged := parsePageParams(r)
+	if paged {
+		list, total, err := a.Store.ListAllPaymentsPaged(r.Context(), limit, offset)
+		if err != nil {
+			httpx.Error(w, http.StatusInternalServerError, "LIST_FAILED", "Failed to load payments")
+			return
+		}
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"items": list, "total": total, "limit": limit, "offset": offset,
+		}, "Payments loaded")
+		return
+	}
+	list, _, err := a.Store.ListAllPaymentsPaged(r.Context(), limit, offset)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "LIST_FAILED", "Failed to load payments")
 		return
@@ -564,6 +655,39 @@ func (a *App) handleAdminReviewRefund(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.JSON(w, http.StatusOK, rr, "Refund decision processed")
+}
+
+func (a *App) handleAdminListPaymentComplaints(w http.ResponseWriter, r *http.Request) {
+	status := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status")))
+	limit, offset, paged := parsePageParams(r)
+	list, total, err := a.Store.ListPaymentComplaintsPaged(r.Context(), "", status, limit, offset)
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "LIST_FAILED", "Failed to load payment complaints")
+		return
+	}
+	if paged {
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"items": list, "total": total, "limit": limit, "offset": offset,
+		}, "Payment complaints loaded")
+		return
+	}
+	httpx.JSON(w, http.StatusOK, list, "Payment complaints loaded")
+}
+
+func (a *App) handleAdminUpdatePaymentComplaint(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r.Context())
+	id := chi.URLParam(r, "id")
+	var in payments.UpdateComplaintInput
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "INVALID_JSON", "Invalid complaint update payload")
+		return
+	}
+	updated, err := a.Payments.ResolveComplaint(r.Context(), u.ID, id, in, middleware.ClientIP(r), middleware.GetRequestID(r.Context()))
+	if err != nil {
+		httpx.Error(w, http.StatusBadRequest, "COMPLAINT_UPDATE_FAILED", err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusOK, updated, "Payment complaint updated")
 }
 
 func (a *App) handleAdminListCertificates(w http.ResponseWriter, r *http.Request) {
@@ -704,15 +828,16 @@ func (a *App) handleAdminListEnquiries(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) handleAdminAuditLogs(w http.ResponseWriter, r *http.Request) {
-	limit := 100
-	if l := r.URL.Query().Get("limit"); l != "" {
-		if v, err := strconv.Atoi(l); err == nil {
-			limit = v
-		}
-	}
-	logs, err := a.Store.ListAuditLogs(r.Context(), limit)
+	limit, offset, paged := parsePageParams(r)
+	logs, total, err := a.Store.ListAuditLogsPaged(r.Context(), limit, offset)
 	if err != nil {
 		httpx.Error(w, http.StatusInternalServerError, "LIST_FAILED", "Failed to load audit logs")
+		return
+	}
+	if paged {
+		httpx.JSON(w, http.StatusOK, map[string]any{
+			"items": logs, "total": total, "limit": limit, "offset": offset,
+		}, "Audit logs loaded")
 		return
 	}
 	httpx.JSON(w, http.StatusOK, logs, "Audit logs loaded")

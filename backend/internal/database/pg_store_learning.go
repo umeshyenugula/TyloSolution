@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/tylosolution/platform/internal/domain"
+	"strings"
 )
 
 func (s *PgStore) CreateApplication(ctx context.Context, app domain.TrackApplication) (*domain.TrackApplication, error) {
@@ -286,15 +287,22 @@ func (s *PgStore) CreateModule(ctx context.Context, m domain.CourseModule, resou
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if m.LearningObjectives == nil {
+		m.LearningObjectives = []string{}
+	}
 	objJSON, _ := json.Marshal(m.LearningObjectives)
 	var createdBy any
 	if m.CreatedBy != "" {
 		createdBy = m.CreatedBy
 	}
+	var prereq any
+	if m.PrerequisiteModuleID != nil && strings.TrimSpace(*m.PrerequisiteModuleID) != "" {
+		prereq = strings.TrimSpace(*m.PrerequisiteModuleID)
+	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO course_modules (id, track_id, title, description, content_html, learning_objectives, estimated_minutes, display_order, is_required, prerequisite_module_id, version, is_archived, created_by, created_at, updated_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,1,FALSE,$11,$12,$13)
-	`, m.ID, m.TrackID, m.Title, m.Description, m.ContentHTML, objJSON, m.EstimatedMinutes, m.DisplayOrder, m.IsRequired, m.PrerequisiteModuleID, createdBy, m.CreatedAt, m.UpdatedAt)
+	`, m.ID, m.TrackID, m.Title, m.Description, m.ContentHTML, objJSON, m.EstimatedMinutes, m.DisplayOrder, m.IsRequired, prereq, createdBy, m.CreatedAt, m.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -307,10 +315,13 @@ func (s *PgStore) CreateModule(ctx context.Context, m domain.CourseModule, resou
 			return nil, err
 		}
 	}
-	_, _ = tx.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO module_content_versions (id, module_id, version, title, description, content_html, changed_by, change_summary, created_at)
 		VALUES ($1,$2,1,$3,$4,$5,$6,'Initial module creation',NOW())
 	`, uuid.NewString(), m.ID, m.Title, m.Description, m.ContentHTML, createdBy)
+	if err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
@@ -323,7 +334,14 @@ func (s *PgStore) UpdateModule(ctx context.Context, m domain.CourseModule, resou
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if m.LearningObjectives == nil {
+		m.LearningObjectives = []string{}
+	}
 	objJSON, _ := json.Marshal(m.LearningObjectives)
+	var prereq any
+	if m.PrerequisiteModuleID != nil && strings.TrimSpace(*m.PrerequisiteModuleID) != "" {
+		prereq = strings.TrimSpace(*m.PrerequisiteModuleID)
+	}
 	var newVer int
 	err = tx.QueryRow(ctx, `
 		UPDATE course_modules SET
@@ -332,7 +350,7 @@ func (s *PgStore) UpdateModule(ctx context.Context, m domain.CourseModule, resou
 			version = version + 1, updated_at = NOW()
 		WHERE id = $1
 		RETURNING version
-	`, m.ID, m.Title, m.Description, m.ContentHTML, objJSON, m.EstimatedMinutes, m.DisplayOrder, m.IsRequired, m.PrerequisiteModuleID, m.IsArchived).Scan(&newVer)
+	`, m.ID, m.Title, m.Description, m.ContentHTML, objJSON, m.EstimatedMinutes, m.DisplayOrder, m.IsRequired, prereq, m.IsArchived).Scan(&newVer)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -352,10 +370,13 @@ func (s *PgStore) UpdateModule(ctx context.Context, m domain.CourseModule, resou
 	if changedBy != "" {
 		actor = changedBy
 	}
-	_, _ = tx.Exec(ctx, `
+	_, err = tx.Exec(ctx, `
 		INSERT INTO module_content_versions (id, module_id, version, title, description, content_html, changed_by, change_summary, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,NOW())
 	`, uuid.NewString(), m.ID, newVer, m.Title, m.Description, m.ContentHTML, actor, summary)
+	if err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
@@ -677,6 +698,45 @@ func (s *PgStore) ListTrackSubmissions(ctx context.Context, trackID string) ([]d
 		out = append(out, sub)
 	}
 	return out, rows.Err()
+}
+
+func (s *PgStore) ListSubmissionsPaged(ctx context.Context, trackID string, limit, offset int) ([]domain.AssignmentSubmission, int, error) {
+	limit, offset = ClampPage(limit, offset)
+	var total int
+	err := s.pool.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM assignment_submissions s
+		JOIN assignments a ON a.id = s.assignment_id
+		WHERE s.is_latest = TRUE AND ($1 = '' OR a.track_id::text = $1)
+	`, trackID).Scan(&total)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT s.id, s.assignment_id, s.student_id, s.version, s.description, s.submission_url, s.status, s.is_latest, s.submitted_at, s.created_at,
+		       COALESCE(sp.full_name,''), a.track_id, a.title
+		FROM assignment_submissions s
+		JOIN assignments a ON a.id = s.assignment_id
+		LEFT JOIN student_profiles sp ON sp.user_id = s.student_id
+		WHERE s.is_latest = TRUE AND ($1 = '' OR a.track_id::text = $1)
+		ORDER BY s.submitted_at DESC
+		LIMIT $2 OFFSET $3
+	`, trackID, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer rows.Close()
+	out := []domain.AssignmentSubmission{}
+	for rows.Next() {
+		var sub domain.AssignmentSubmission
+		if err := rows.Scan(&sub.ID, &sub.AssignmentID, &sub.StudentID, &sub.Version, &sub.Description, &sub.SubmissionURL, &sub.Status, &sub.IsLatest, &sub.SubmittedAt, &sub.CreatedAt, &sub.StudentName, &sub.TrackID, &sub.AssignmentTitle); err != nil {
+			return nil, 0, err
+		}
+		sub.Files, _ = s.listSubmissionFiles(ctx, sub.ID)
+		out = append(out, sub)
+	}
+	return out, total, rows.Err()
 }
 
 func (s *PgStore) SaveEvaluation(ctx context.Context, eval domain.AssignmentEvaluation, hist domain.EvaluationHistory) (*domain.AssignmentEvaluation, error) {

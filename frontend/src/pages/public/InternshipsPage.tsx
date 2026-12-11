@@ -1,28 +1,30 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Search } from 'lucide-react';
 import { apiRequest } from '../../services/api';
 import { InternshipTrack } from '../../types';
 import { formatCurrencyINR, formatDateIST } from '../../utils/format';
-import { EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
+import { EmptyPanel, ErrorBanner, LoadingPanel } from '../../components/UI';
 import { RevealSection } from '../../components/MotionPrimitives';
 
 export function InternshipsPage() {
+  const [searchParams] = useSearchParams();
   const [tracks, setTracks] = useState<InternshipTrack[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(searchParams.get('search') || '');
   const [domain, setDomain] = useState('');
   const [availability, setAvailability] = useState('');
   const [maxWeeks, setMaxWeeks] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
 
-  async function fetchTracks() {
+  async function fetchTracks(overrideSearch?: string) {
     setLoading(true);
     setError('');
     try {
+      const q = overrideSearch !== undefined ? overrideSearch : search;
       const params = new URLSearchParams();
-      if (search) params.set('search', search);
+      if (q) params.set('search', q);
       if (domain) params.set('domain', domain);
       if (availability) params.set('availability', availability);
       if (maxWeeks) params.set('max_weeks', maxWeeks);
@@ -37,8 +39,10 @@ export function InternshipsPage() {
   }
 
   useEffect(() => {
-    fetchTracks();
-  }, [domain, availability, maxWeeks, maxPrice]);
+    const q = searchParams.get('search') || '';
+    if (q !== search) setSearch(q);
+    fetchTracks(q);
+  }, [searchParams, domain, availability, maxWeeks, maxPrice]);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 lg:px-8">
@@ -108,7 +112,7 @@ export function InternshipsPage() {
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="eyebrow-mono">{tr.domain}</span>
-                    <StatusBadge status={tr.status} />
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#2B2927]/55 dark:text-white/55">{tr.duration_label}</span>
                   </div>
                   <h2 className="mt-3 font-heading text-2xl font-medium tracking-[-0.025em]">{tr.title}</h2>
                   <p className="mt-2 text-sm text-black/65 dark:text-white/70">{tr.short_description}</p>

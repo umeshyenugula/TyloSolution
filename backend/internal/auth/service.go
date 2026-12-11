@@ -59,13 +59,15 @@ func (s *Service) sendMail(to, subject, body string) {
 	}
 }
 
-func (s *Service) sendMailTemplate(to, subject string, tpl email.Template) {
+func (s *Service) sendMailTemplate(to, subject string, tpl email.Template) error {
 	if s.mail == nil {
-		return
+		return nil
 	}
 	if err := s.mail.SendTemplate(to, subject, tpl); err != nil {
 		slog.Default().Error("email_delivery_failed", "to", to, "subject", subject, "error", err.Error())
+		return err
 	}
+	return nil
 }
 
 // HashPassword hashes a plaintext password with Argon2id (64 MiB, 3 iterations, 2 threads).
@@ -497,18 +499,26 @@ func (s *Service) ResetPassword(ctx context.Context, rawToken, newPassword, conf
 	return nil
 }
 
+type EvaluatorInviteResult struct {
+	User            *domain.User
+	InvitationToken string
+	InviteURL       string
+	EmailSent       bool
+	EmailError      string
+}
+
 // CreateEvaluatorInvite allows an ADMIN to provision an evaluator and send an activation invitation.
-func (s *Service) CreateEvaluatorInvite(ctx context.Context, adminID, emailAddr, fullName, phone, designation, bio, ip, reqID string) (*domain.User, string, error) {
+func (s *Service) CreateEvaluatorInvite(ctx context.Context, adminID, emailAddr, fullName, phone, designation, bio, ip, reqID string) (*EvaluatorInviteResult, error) {
 	emailAddr = strings.ToLower(strings.TrimSpace(emailAddr))
 	if _, err := mail.ParseAddress(emailAddr); err != nil || strings.TrimSpace(fullName) == "" {
-		return nil, "", fmt.Errorf("%w: valid email and full name required", ErrValidation)
+		return nil, fmt.Errorf("%w: valid email and full name required", ErrValidation)
 	}
 	// Temporary unusable random password until evaluator accepts invitation and sets their own
 	tempSecret, _ := GenerateOpaqueToken()
 	unusableHash, _ := HashPassword(tempSecret + "A1!")
 	rawInvite, err := GenerateOpaqueToken()
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	now := time.Now().UTC()
 	userID := uuid.NewString()
@@ -528,13 +538,13 @@ func (s *Service) CreateEvaluatorInvite(ctx context.Context, adminID, emailAddr,
 	}
 	if err := s.store.CreateEvaluatorUser(ctx, u, p, inv); err != nil {
 		if errors.Is(err, database.ErrConflict) {
-			return nil, "", ErrEmailExists
+			return nil, ErrEmailExists
 		}
-		return nil, "", err
+		return nil, err
 	}
 
 	inviteURL := fmt.Sprintf("%s/officer/activate?token=%s", strings.TrimRight(s.cfg.AppURL, "/"), rawInvite)
-	s.sendMailTemplate(emailAddr, "TyloSolution Evaluator Account Invitation", email.Template{
+	mailErr := s.sendMailTemplate(emailAddr, "TyloSolution Evaluator Account Invitation", email.Template{
 		Category:    "Officer Onboarding",
 		Heading:     "Activate Your Evaluator Account",
 		Greeting:    fmt.Sprintf("Hello %s,", p.FullName),
@@ -544,12 +554,79 @@ func (s *Service) CreateEvaluatorInvite(ctx context.Context, adminID, emailAddr,
 		ActionURL:   inviteURL,
 		Note:        "Passwords are never sent by email. Once activated, sign in at the Officer Login portal.",
 	})
-	s.audit.Record(ctx, adminID, string(domain.RoleAdmin), "EVALUATOR_INVITED", "USER", userID, nil, map[string]any{"email": emailAddr}, "Evaluator account provisioned", ip, reqID)
+	s.audit.Record(ctx, adminID, string(domain.RoleAdmin), "EVALUATOR_INVITED", "USER", userID, nil, map[string]any{"email": emailAddr, "email_sent": mailErr == nil}, "Evaluator account provisioned", ip, reqID)
 
-	if s.shouldExposeTestToken() {
-		return &u, rawInvite, nil
+	res := &EvaluatorInviteResult{
+		User:      &u,
+		EmailSent: mailErr == nil,
 	}
-	return &u, "", nil
+	if mailErr != nil {
+		res.EmailError = mailErr.Error()
+	}
+	if s.shouldExposeTestToken() || (mailErr != nil && s.cfg.AppEnv != "production") {
+		res.InvitationToken = rawInvite
+		res.InviteURL = inviteURL
+	}
+	return res, nil
+}
+
+// ResendEvaluatorInvite generates a fresh single-use activation link and dispatches an email for a pending evaluator.
+func (s *Service) ResendEvaluatorInvite(ctx context.Context, adminID, evaluatorID, ip, reqID string) (*EvaluatorInviteResult, error) {
+	u, err := s.store.GetUserByID(ctx, evaluatorID)
+	if err != nil || u.Role != domain.RoleEvaluator {
+		return nil, ErrValidation
+	}
+	if u.AccountStatus == domain.AccountActive {
+		return nil, fmt.Errorf("%w: evaluator account is already active", ErrValidation)
+	}
+	p, err := s.store.GetEvaluatorProfile(ctx, evaluatorID)
+	fullName := "Evaluation Officer"
+	designation := "Track Evaluator"
+	if err == nil && p != nil {
+		if p.FullName != "" {
+			fullName = p.FullName
+		}
+		if p.Designation != "" {
+			designation = p.Designation
+		}
+	}
+	rawInvite, err := GenerateOpaqueToken()
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	inv := domain.OneTimeToken{
+		ID: uuid.NewString(), UserID: u.ID, Email: u.Email, Role: domain.RoleEvaluator,
+		TokenHash: HashToken(rawInvite), InvitedBy: adminID, ExpiresAt: now.Add(72 * time.Hour), CreatedAt: now,
+	}
+	if err := s.store.ReplaceAccountInvitation(ctx, inv); err != nil {
+		return nil, err
+	}
+	inviteURL := fmt.Sprintf("%s/officer/activate?token=%s", strings.TrimRight(s.cfg.AppURL, "/"), rawInvite)
+	mailErr := s.sendMailTemplate(u.Email, "TyloSolution Evaluator Account Invitation (Resent)", email.Template{
+		Category:    "Officer Onboarding",
+		Heading:     "Activate Your Evaluator Account",
+		Greeting:    fmt.Sprintf("Hello %s,", fullName),
+		Intro:       "A fresh invitation link has been issued for your TyloSolution Evaluation Officer account. Set your password using the link below.",
+		Details:     [][2]string{{"Email", u.Email}, {"Role", "Evaluation Officer"}, {"Designation", designation}, {"Invitation Expiry", "72 Hours"}},
+		ActionLabel: "Set Password & Activate",
+		ActionURL:   inviteURL,
+		Note:        "Previous invitation links have been invalidated. Once activated, sign in at the Officer Login portal.",
+	})
+	s.audit.Record(ctx, adminID, string(domain.RoleAdmin), "EVALUATOR_INVITE_RESENT", "USER", u.ID, nil, map[string]any{"email": u.Email, "email_sent": mailErr == nil}, "Evaluator invitation re-dispatched", ip, reqID)
+
+	res := &EvaluatorInviteResult{
+		User:      u,
+		EmailSent: mailErr == nil,
+	}
+	if mailErr != nil {
+		res.EmailError = mailErr.Error()
+	}
+	if s.shouldExposeTestToken() || (mailErr != nil && s.cfg.AppEnv != "production") {
+		res.InvitationToken = rawInvite
+		res.InviteURL = inviteURL
+	}
+	return res, nil
 }
 
 // AcceptEvaluatorInvite lets an invited evaluator set their own password and activate their account.

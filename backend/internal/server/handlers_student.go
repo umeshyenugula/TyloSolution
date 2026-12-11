@@ -420,6 +420,35 @@ func (a *App) handleListMyRefunds(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, list, "Refund requests loaded")
 }
 
+func (a *App) handleRaisePaymentComplaint(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r.Context())
+	var in payments.RaiseComplaintInput
+	if err := httpx.DecodeJSON(r, &in); err != nil {
+		httpx.Error(w, http.StatusBadRequest, "INVALID_JSON", "Invalid payment complaint payload")
+		return
+	}
+	c, err := a.Payments.RaiseComplaint(r.Context(), u.ID, in, middleware.ClientIP(r), middleware.GetRequestID(r.Context()))
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.HasPrefix(err.Error(), "forbidden:") {
+			status = http.StatusForbidden
+		}
+		httpx.Error(w, status, "COMPLAINT_ERROR", err.Error())
+		return
+	}
+	httpx.JSON(w, http.StatusCreated, c, "Payment complaint raised")
+}
+
+func (a *App) handleListMyPaymentComplaints(w http.ResponseWriter, r *http.Request) {
+	u := middleware.CurrentUser(r.Context())
+	list, err := a.Store.ListPaymentComplaints(r.Context(), u.ID, "")
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "LIST_FAILED", "Could not load payment complaints")
+		return
+	}
+	httpx.JSON(w, http.StatusOK, list, "Payment complaints loaded")
+}
+
 func (a *App) handleStudentTrackModules(w http.ResponseWriter, r *http.Request) {
 	u := middleware.CurrentUser(r.Context())
 	trackID := chi.URLParam(r, "id")

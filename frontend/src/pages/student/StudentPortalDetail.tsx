@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, CheckCircle2, Download, ExternalLink, Lock, Upload } from 'lucide-react';
+import {
+  AlertCircle, Award, CheckCircle2, CreditCard, Download, ExternalLink, Eye, Lock, MessageSquareWarning, Upload, X,
+} from 'lucide-react';
 import { apiDownloadUrl, apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import {
   Assignment, AssignmentEvaluation, AssignmentSubmission, Certificate,
-  CourseModule, ModuleProgress, PaymentDetail, ScoreSummary, TrackApplication,
+  CourseModule, ModuleProgress, PaymentComplaint, PaymentDetail, RefundRequestItem, ScoreSummary, TrackApplication,
 } from '../../types';
 import { formatCurrencyINR, formatDateIST, formatDateTimeIST } from '../../utils/format';
 import { EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
@@ -415,74 +417,563 @@ export function StudentCertificatesPage() {
   );
 }
 
+const COMPLAINT_CATEGORIES = [
+  { value: 'PAYMENT_DEBITED_NOT_UPDATED', label: 'Amount debited from bank, order status still pending / failed' },
+  { value: 'DUPLICATE_CHARGE', label: 'Charged more than once for the same internship track' },
+  { value: 'REFUND_NOT_RECEIVED', label: 'Approved refund not credited to bank / source account' },
+  { value: 'RECEIPT_DISCREPANCY', label: 'Receipt details incorrect or invoice PDF unavailable' },
+  { value: 'CHECKOUT_FAILURE', label: 'Razorpay checkout failed or session timed out mid-payment' },
+  { value: 'FEE_OR_EXEMPTION_ISSUE', label: 'Fee calculation, currency, or payment exemption discrepancy' },
+  { value: 'OTHER', label: 'Other payment / billing concern' },
+];
+
 export function StudentPaymentsPage() {
   const [payments, setPayments] = useState<PaymentDetail[]>([]);
+  const [refunds, setRefunds] = useState<RefundRequestItem[]>([]);
+  const [complaints, setComplaints] = useState<PaymentComplaint[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedDetail, setSelectedDetail] = useState<PaymentDetail | null>(null);
   const [refundTx, setRefundTx] = useState<string | null>(null);
   const [reason, setReason] = useState('');
+  const [showComplaintForm, setShowComplaintForm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [complaintForm, setComplaintForm] = useState({
+    order_id: '',
+    category: 'PAYMENT_DEBITED_NOT_UPDATED',
+    subject: '',
+    gateway_reference: '',
+    amount_inr: '',
+    description: '',
+  });
   const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+
+  async function loadAll() {
+    try {
+      const [payList, refList, cmpList] = await Promise.all([
+        apiRequest<PaymentDetail[]>('/payments/me'),
+        apiRequest<RefundRequestItem[]>('/payments/refunds/me'),
+        apiRequest<PaymentComplaint[]>('/payments/complaints/me'),
+      ]);
+      setPayments(payList || []);
+      setRefunds(refList || []);
+      setComplaints(cmpList || []);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Could not load payment management records');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    apiRequest<PaymentDetail[]>('/payments/me').then((d) => setPayments(d || [])).finally(() => setLoading(false));
+    loadAll();
   }, []);
+
+  function openComplaintForPayment(p?: PaymentDetail) {
+    setErr('');
+    setMsg('');
+    if (p) {
+      setComplaintForm({
+        order_id: p.order.id,
+        category: p.order.status === 'FAILED' || p.order.status === 'CREATED' || p.order.status === 'PENDING'
+          ? 'PAYMENT_DEBITED_NOT_UPDATED'
+          : 'OTHER',
+        subject: `Issue regarding ${p.track_title} (${p.order.receipt_number})`,
+        gateway_reference: p.transaction?.razorpay_payment_id || p.order.razorpay_order_id || '',
+        amount_inr: ((p.order.amount_paise || 0) / 100).toFixed(2),
+        description: '',
+      });
+    } else {
+      setComplaintForm({
+        order_id: '',
+        category: 'PAYMENT_DEBITED_NOT_UPDATED',
+        subject: '',
+        gateway_reference: '',
+        amount_inr: '',
+        description: '',
+      });
+    }
+    setShowComplaintForm(true);
+  }
 
   async function requestRefund(e: React.FormEvent) {
     e.preventDefault();
     if (!refundTx) return;
-    await apiRequest(`/payments/${refundTx}/refund-request`, { method: 'POST', body: JSON.stringify({ reason }) });
-    setMsg('Refund request submitted for administrative review.');
-    setRefundTx(null);
-    setReason('');
+    setErr('');
+    setMsg('');
+    setSubmitting(true);
+    try {
+      await apiRequest(`/payments/${refundTx}/refund-request`, { method: 'POST', body: JSON.stringify({ reason }) });
+      setMsg('Refund request submitted for administrative review.');
+      setRefundTx(null);
+      setReason('');
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Refund request failed');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function submitComplaint(e: React.FormEvent) {
+    e.preventDefault();
+    setErr('');
+    setMsg('');
+    setSubmitting(true);
+    try {
+      const parsedAmount = Number(complaintForm.amount_inr || '0');
+      const amountPaise = Number.isFinite(parsedAmount) && parsedAmount > 0 ? Math.round(parsedAmount * 100) : 0;
+      await apiRequest('/payments/complaints', {
+        method: 'POST',
+        body: JSON.stringify({
+          order_id: complaintForm.order_id,
+          category: complaintForm.category,
+          subject: complaintForm.subject,
+          gateway_reference: complaintForm.gateway_reference,
+          amount_disputed_paise: amountPaise,
+          description: complaintForm.description,
+        }),
+      });
+      setMsg('Your payment complaint has been registered. A confirmation with your reference ID has been sent to your email.');
+      setShowComplaintForm(false);
+      await loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Could not submit payment complaint');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   if (loading) return <LoadingPanel />;
+
+  const capturedPaise = payments
+    .filter((p) => p.order.status === 'CAPTURED')
+    .reduce((sum, p) => sum + (p.order.amount_paise || 0), 0);
+  const pendingOrFailedCount = payments.filter((p) => ['CREATED', 'PENDING', 'FAILED', 'DISPUTED'].includes(p.order.status)).length;
+  const openComplaintsCount = complaints.filter((c) => ['OPEN', 'UNDER_REVIEW'].includes(c.status)).length;
+
   return (
     <div className="space-y-6">
-      <h1 className="font-heading text-3xl font-bold">Payments & Receipts</h1>
-      {msg && <div className="border border-emerald-700/40 bg-emerald-700/10 p-3 text-sm text-emerald-800 dark:text-emerald-300">{msg}</div>}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-heading text-3xl font-bold">Payment Management</h1>
+          <p className="mt-1 text-sm text-charcoal/70 dark:text-white/70">
+            Inspect full transaction details, download official receipts, request refunds, or raise a complaint for any billing issue.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => openComplaintForPayment()}
+          className="btn-primary text-xs uppercase"
+        >
+          <MessageSquareWarning className="h-4 w-4" /> Raise Payment Complaint
+        </button>
+      </div>
+
+      {msg && (
+        <div className="border border-emerald-700/40 bg-emerald-700/10 p-3 text-sm text-emerald-800 dark:text-emerald-300">
+          {msg}
+        </div>
+      )}
+      <ErrorBanner message={err} />
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="card-sharp p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-charcoal/60 dark:text-white/60">Total Orders</p>
+          <p className="mt-1 font-heading text-2xl font-bold">{payments.length}</p>
+        </div>
+        <div className="card-sharp p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-charcoal/60 dark:text-white/60">Verified Paid</p>
+          <p className="mt-1 font-heading text-2xl font-bold text-maroon dark:text-gold">{formatCurrencyINR(capturedPaise)}</p>
+        </div>
+        <div className="card-sharp p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-charcoal/60 dark:text-white/60">Pending / Failed</p>
+          <p className="mt-1 font-heading text-2xl font-bold">{pendingOrFailedCount}</p>
+        </div>
+        <div className="card-sharp p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-charcoal/60 dark:text-white/60">Active Complaints</p>
+          <p className="mt-1 font-heading text-2xl font-bold">{openComplaintsCount}</p>
+        </div>
+      </div>
+
+      {showComplaintForm && (
+        <form onSubmit={submitComplaint} className="card-sharp border-l-4 border-l-maroon p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="font-heading text-xl font-bold">Raise a Payment Complaint</h2>
+              <p className="text-xs text-charcoal/70 dark:text-white/70">
+                Report failed checkouts, bank debits not reflected, duplicate charges, refund delays, or general billing discrepancies.
+              </p>
+            </div>
+            <button type="button" onClick={() => setShowComplaintForm(false)} className="text-charcoal/60 hover:text-charcoal dark:text-white/60">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider mb-1">Issue Category</label>
+              <select
+                className="input-field"
+                value={complaintForm.category}
+                onChange={(e) => setComplaintForm({ ...complaintForm, category: e.target.value })}
+              >
+                {COMPLAINT_CATEGORIES.map((c) => (
+                  <option key={c.value} value={c.value}>{c.label}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider mb-1">Related Payment Order (Optional)</label>
+              <select
+                className="input-field"
+                value={complaintForm.order_id}
+                onChange={(e) => {
+                  const oid = e.target.value;
+                  const match = payments.find((p) => p.order.id === oid);
+                  setComplaintForm((prev) => ({
+                    ...prev,
+                    order_id: oid,
+                    gateway_reference: match ? (match.transaction?.razorpay_payment_id || match.order.razorpay_order_id) : prev.gateway_reference,
+                    amount_inr: match ? ((match.order.amount_paise || 0) / 100).toFixed(2) : prev.amount_inr,
+                  }));
+                }}
+              >
+                <option value="">General / Payment order not listed</option>
+                {payments.map((p) => (
+                  <option key={p.order.id} value={p.order.id}>
+                    {p.track_title} — {p.order.receipt_number} ({p.order.status}) — {formatCurrencyINR(p.order.amount_paise, p.order.currency)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            <div className="md:col-span-2">
+              <label className="block text-xs font-bold uppercase tracking-wider mb-1">Subject</label>
+              <input
+                required
+                minLength={3}
+                maxLength={200}
+                placeholder="Brief summary of the payment issue"
+                className="input-field"
+                value={complaintForm.subject}
+                onChange={(e) => setComplaintForm({ ...complaintForm, subject: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider mb-1">Disputed Amount (INR, optional)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="e.g. 1499.00"
+                className="input-field"
+                value={complaintForm.amount_inr}
+                onChange={(e) => setComplaintForm({ ...complaintForm, amount_inr: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider mb-1">Bank UTR / UPI Ref / Razorpay Payment or Order ID (Optional)</label>
+            <input
+              maxLength={120}
+              placeholder="e.g. pay_... / order_... / 12-digit UPI UTR reference"
+              className="input-field font-mono text-xs"
+              value={complaintForm.gateway_reference}
+              onChange={(e) => setComplaintForm({ ...complaintForm, gateway_reference: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold uppercase tracking-wider mb-1">Detailed Description</label>
+            <textarea
+              required
+              minLength={5}
+              rows={3}
+              placeholder="Explain what happened, date/time of payment attempt, and what resolution you need..."
+              className="input-field"
+              value={complaintForm.description}
+              onChange={(e) => setComplaintForm({ ...complaintForm, description: e.target.value })}
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" disabled={submitting} className="btn-primary text-xs uppercase">
+              {submitting ? 'Submitting...' : 'Submit Payment Complaint'}
+            </button>
+            <button type="button" onClick={() => setShowComplaintForm(false)} className="btn-secondary text-xs uppercase">
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
       {refundTx && (
-        <form onSubmit={requestRefund} className="card-sharp p-5 space-y-3">
+        <form onSubmit={requestRefund} className="card-sharp border-l-4 border-l-gold p-5 space-y-3">
           <h2 className="font-heading text-lg font-bold">Request Refund</h2>
           <textarea required rows={2} placeholder="Reason for refund request..." className="input-field" value={reason} onChange={(e) => setReason(e.target.value)} />
           <div className="flex gap-2">
-            <button type="submit" className="btn-primary text-xs uppercase">Submit Refund Request</button>
+            <button type="submit" disabled={submitting} className="btn-primary text-xs uppercase">Submit Refund Request</button>
             <button type="button" onClick={() => setRefundTx(null)} className="btn-secondary text-xs uppercase">Cancel</button>
           </div>
         </form>
       )}
-      {payments.length === 0 ? (
-        <EmptyPanel title="No payment records" />
-      ) : (
-        <div className="card-sharp overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-charcoal/15 bg-neutral-bg text-xs uppercase dark:border-charcoal-border dark:bg-charcoal">
-              <tr>
-                <th className="p-3">Track</th><th className="p-3">Order ID</th><th className="p-3">Amount</th><th className="p-3">Status</th><th className="p-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-charcoal/10 dark:divide-charcoal-border">
-              {payments.map((p) => (
-                <tr key={p.order.id}>
-                  <td className="p-3 font-medium">{p.track_title}</td>
-                  <td className="p-3 font-mono text-xs">{p.order.razorpay_order_id}</td>
-                  <td className="p-3">{formatCurrencyINR(p.order.amount_paise, p.order.currency)}</td>
-                  <td className="p-3"><StatusBadge status={p.order.status} /></td>
-                  <td className="p-3 flex gap-2">
-                    {p.transaction && (
-                      <>
-                        <a href={apiDownloadUrl(`/payments/${p.order.id}/receipt`)} className="btn-secondary px-3 py-1 text-xs">Receipt PDF</a>
-                        {p.order.status === 'CAPTURED' && (
-                          <button type="button" onClick={() => setRefundTx(p.transaction!.id)} className="btn-secondary px-3 py-1 text-xs">Request Refund</button>
-                        )}
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+
+      {selectedDetail && (
+        <div className="card-sharp border-2 border-maroon/40 p-6 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-charcoal/10 pb-4 dark:border-charcoal-border">
+            <div>
+              <p className="font-mono text-xs uppercase tracking-wider text-maroon dark:text-gold">Complete Payment Record</p>
+              <h2 className="font-heading text-2xl font-bold">{selectedDetail.track_title}</h2>
+              <p className="text-xs text-charcoal/70 dark:text-white/70">
+                Receipt <span className="font-mono font-semibold">{selectedDetail.order.receipt_number}</span>
+                {selectedDetail.track_domain ? ` • ${selectedDetail.track_domain}` : ''}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <StatusBadge status={selectedDetail.order.status} />
+              <button type="button" onClick={() => setSelectedDetail(null)} className="btn-secondary px-2.5 py-1 text-xs">
+                <X className="h-4 w-4" /> Close
+              </button>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-sm">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Amount & Currency</p>
+              <p className="mt-0.5 font-semibold text-base">{formatCurrencyINR(selectedDetail.order.amount_paise, selectedDetail.order.currency)} ({selectedDetail.order.currency})</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Razorpay Order ID</p>
+              <p className="mt-0.5 font-mono text-xs break-all">{selectedDetail.order.razorpay_order_id}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Razorpay Payment ID</p>
+              <p className="mt-0.5 font-mono text-xs break-all">{selectedDetail.transaction?.razorpay_payment_id || 'Not captured yet'}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Verification Method</p>
+              <p className="mt-0.5 text-xs uppercase">{selectedDetail.transaction?.gateway_method ? selectedDetail.transaction.gateway_method.replace(/_/g, ' ') : 'Awaiting checkout'}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Order Created (IST)</p>
+              <p className="mt-0.5 text-xs">{formatDateTimeIST(selectedDetail.order.created_at)}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Verified At (IST)</p>
+              <p className="mt-0.5 text-xs">{selectedDetail.transaction?.verified_at ? formatDateTimeIST(selectedDetail.transaction.verified_at) : 'Pending verification'}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Application Status</p>
+              <div className="mt-1">{selectedDetail.application_status ? <StatusBadge status={selectedDetail.application_status} /> : <span className="text-xs">—</span>}</div>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Policy Consent Snapshot</p>
+              <p className="mt-0.5 text-xs">
+                {selectedDetail.order.consent_accepted ? `Accepted (${selectedDetail.order.consent_version || 'v1.0'})` : 'Not recorded'}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Internal Order ID</p>
+              <p className="mt-0.5 font-mono text-[11px] text-charcoal/70 dark:text-white/70 break-all">{selectedDetail.order.id}</p>
+            </div>
+          </div>
+
+          {selectedDetail.refund_request && (
+            <div className="border border-charcoal/15 bg-neutral-bg/60 p-4 dark:border-charcoal-border dark:bg-charcoal/40 space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold uppercase tracking-wider">Linked Refund Request</p>
+                <StatusBadge status={selectedDetail.refund_request.status} />
+              </div>
+              <p className="text-xs">Requested: {formatCurrencyINR(selectedDetail.refund_request.requested_amount_paise)} — Reason: {selectedDetail.refund_request.reason}</p>
+              {selectedDetail.refund_request.review_reason && (
+                <p className="text-xs text-maroon dark:text-gold">Admin Review Note: {selectedDetail.refund_request.review_reason}</p>
+              )}
+              {selectedDetail.refund_transaction && (
+                <p className="font-mono text-xs">Gateway Refund ID: {selectedDetail.refund_transaction.razorpay_refund_id} • Processed {formatDateTimeIST(selectedDetail.refund_transaction.processed_at)}</p>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2 pt-2 border-t border-charcoal/10 dark:border-charcoal-border">
+            {selectedDetail.transaction && (
+              <a href={apiDownloadUrl(`/payments/${selectedDetail.order.id}/receipt`)} className="btn-secondary px-3 py-1.5 text-xs uppercase">
+                <Download className="h-3.5 w-3.5" /> Receipt PDF
+              </a>
+            )}
+            {selectedDetail.transaction && selectedDetail.order.status === 'CAPTURED' && !selectedDetail.refund_request && (
+              <button
+                type="button"
+                onClick={() => { setRefundTx(selectedDetail.transaction!.id); setSelectedDetail(null); }}
+                className="btn-secondary px-3 py-1.5 text-xs uppercase"
+              >
+                Request Refund
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openComplaintForPayment(selectedDetail)}
+              className="btn-primary px-3 py-1.5 text-xs uppercase"
+            >
+              <AlertCircle className="h-3.5 w-3.5" /> Raise Complaint for This Payment
+            </button>
+          </div>
         </div>
       )}
+
+      <div>
+        <h2 className="font-heading text-xl font-bold mb-3">Payment Orders & Transactions</h2>
+        {payments.length === 0 ? (
+          <EmptyPanel
+            title="No payment records yet"
+            subtitle="Once you initiate an enrollment fee checkout, all order, transaction, and receipt details appear here. You can still raise a complaint above if you experienced an unrecorded debit."
+          />
+        ) : (
+          <div className="card-sharp overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-charcoal/15 bg-neutral-bg text-xs uppercase dark:border-charcoal-border dark:bg-charcoal">
+                <tr>
+                  <th className="p-3">Track & Receipt</th>
+                  <th className="p-3">Order / Payment ID</th>
+                  <th className="p-3">Amount</th>
+                  <th className="p-3">Date (IST)</th>
+                  <th className="p-3">Status</th>
+                  <th className="p-3">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-charcoal/10 dark:divide-charcoal-border">
+                {payments.map((p) => (
+                  <tr key={p.order.id}>
+                    <td className="p-3">
+                      <p className="font-medium">{p.track_title}</p>
+                      <p className="font-mono text-[11px] text-charcoal/65 dark:text-white/65">{p.order.receipt_number}</p>
+                    </td>
+                    <td className="p-3 font-mono text-xs">
+                      <p>{p.order.razorpay_order_id}</p>
+                      <p className="text-[11px] text-charcoal/65 dark:text-white/65">
+                        {p.transaction?.razorpay_payment_id || 'No payment captured'}
+                      </p>
+                    </td>
+                    <td className="p-3 font-semibold">{formatCurrencyINR(p.order.amount_paise, p.order.currency)}</td>
+                    <td className="p-3 text-xs">{formatDateTimeIST(p.transaction?.verified_at || p.order.created_at)}</td>
+                    <td className="p-3 space-y-1">
+                      <div><StatusBadge status={p.order.status} /></div>
+                      {p.refund_request && (
+                        <div className="text-[10px] font-mono uppercase text-charcoal/70 dark:text-white/70">
+                          Refund: {p.refund_request.status}
+                        </div>
+                      )}
+                      {(p.complaints_count || 0) > 0 && (
+                        <div className="text-[10px] font-mono uppercase text-maroon dark:text-gold">
+                          {p.complaints_count} Complaint(s)
+                        </div>
+                      )}
+                    </td>
+                    <td className="p-3">
+                      <div className="flex flex-wrap gap-2">
+                        <button type="button" onClick={() => setSelectedDetail(p)} className="btn-secondary px-2.5 py-1 text-xs">
+                          <Eye className="h-3.5 w-3.5" /> Details
+                        </button>
+                        {p.transaction && (
+                          <a href={apiDownloadUrl(`/payments/${p.order.id}/receipt`)} className="btn-secondary px-2.5 py-1 text-xs">
+                            <Download className="h-3.5 w-3.5" /> Receipt
+                          </a>
+                        )}
+                        {p.transaction && p.order.status === 'CAPTURED' && !p.refund_request && (
+                          <button type="button" onClick={() => setRefundTx(p.transaction!.id)} className="btn-secondary px-2.5 py-1 text-xs">
+                            Refund
+                          </button>
+                        )}
+                        <button type="button" onClick={() => openComplaintForPayment(p)} className="btn-secondary px-2.5 py-1 text-xs">
+                          Complain
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {refunds.length > 0 && (
+        <div>
+          <h2 className="font-heading text-xl font-bold mb-3">My Refund Requests</h2>
+          <div className="space-y-3">
+            {refunds.map((r) => (
+              <div key={r.id} className="card-sharp p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold">{formatCurrencyINR(r.requested_amount_paise)}</span>
+                    <StatusBadge status={r.status} />
+                  </div>
+                  <p className="mt-1 text-xs text-charcoal/75 dark:text-white/75">Reason: {r.reason}</p>
+                  {r.review_reason && (
+                    <p className="mt-1 text-xs text-maroon dark:text-gold">Review Note: {r.review_reason}</p>
+                  )}
+                </div>
+                <div className="text-right font-mono text-[11px] text-charcoal/60 dark:text-white/60">
+                  <p>Requested {formatDateTimeIST(r.created_at)}</p>
+                  {r.reviewed_at && <p>Reviewed {formatDateTimeIST(r.reviewed_at)}</p>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="font-heading text-xl font-bold">My Payment Complaints ({complaints.length})</h2>
+        </div>
+        {complaints.length === 0 ? (
+          <EmptyPanel
+            title="No payment complaints raised"
+            subtitle="If you face any payment deduction without confirmation, failed transaction, duplicate payment, or billing discrepancy, use Raise Payment Complaint."
+          />
+        ) : (
+          <div className="space-y-3">
+            {complaints.map((c) => (
+              <div key={c.id} className="card-sharp p-5 space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-maroon dark:text-gold">{c.complaint_ref}</span>
+                      <StatusBadge status={c.status} />
+                      <span className="rounded bg-neutral-bg px-2 py-0.5 font-mono text-[10px] uppercase text-charcoal/75 dark:bg-white/10 dark:text-white/75">
+                        {c.category.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <h3 className="mt-1 font-heading text-lg font-bold">{c.subject}</h3>
+                  </div>
+                  <div className="text-right text-xs text-charcoal/65 dark:text-white/65">
+                    <p>Raised {formatDateTimeIST(c.created_at)}</p>
+                    {c.resolved_at && <p>Resolved {formatDateTimeIST(c.resolved_at)}</p>}
+                  </div>
+                </div>
+                <p className="text-sm text-charcoal/85 dark:text-white/85 whitespace-pre-wrap">{c.description}</p>
+                <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-charcoal/65 dark:text-white/65 font-mono">
+                  {c.track_title && <span>Track: {c.track_title}</span>}
+                  {c.receipt_number && <span>Receipt: {c.receipt_number}</span>}
+                  {c.razorpay_order_id && <span>Order: {c.razorpay_order_id}</span>}
+                  {c.gateway_reference && <span>Ref/UTR: {c.gateway_reference}</span>}
+                  {c.amount_disputed_paise > 0 && <span>Disputed: {formatCurrencyINR(c.amount_disputed_paise)}</span>}
+                </div>
+                {c.resolution_summary && (
+                  <div className="mt-2 border-t border-charcoal/10 pt-2 text-xs dark:border-charcoal-border">
+                    <span className="font-bold uppercase tracking-wider text-maroon dark:text-gold">Admin Resolution: </span>
+                    <span>{c.resolution_summary}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

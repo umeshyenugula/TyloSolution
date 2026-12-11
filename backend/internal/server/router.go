@@ -141,6 +141,8 @@ func (a *App) Router() http.Handler {
 				stu.Get("/payments/{id}/receipt", a.handleDownloadReceipt)
 				stu.Post("/payments/{id}/refund-request", a.handleRequestRefund)
 				stu.Get("/payments/refunds/me", a.handleListMyRefunds)
+				stu.Post("/payments/complaints", a.handleRaisePaymentComplaint)
+				stu.Get("/payments/complaints/me", a.handleListMyPaymentComplaints)
 
 				stu.Get("/modules/{id}", a.handleGetModule)
 				stu.Post("/modules/{id}/access", a.handleAccessModule)
@@ -183,6 +185,7 @@ func (a *App) Router() http.Handler {
 
 				adm.Get("/admin/evaluators", a.handleAdminListEvaluators)
 				adm.Post("/admin/evaluators", a.handleAdminCreateEvaluator)
+				adm.Post("/admin/evaluators/{id}/resend-invite", a.handleAdminResendEvaluatorInvite)
 				adm.Post("/admin/evaluators/{id}/tracks", a.handleAdminAssignEvaluatorTrack)
 				adm.Delete("/admin/evaluators/{id}/tracks/{trackId}", a.handleAdminRevokeEvaluatorTrack)
 
@@ -198,6 +201,8 @@ func (a *App) Router() http.Handler {
 				adm.Patch("/admin/evaluations/{id}/override", a.handleAdminOverrideEvaluation)
 
 				adm.Get("/admin/payments", a.handleAdminListPayments)
+				adm.Get("/admin/payment-complaints", a.handleAdminListPaymentComplaints)
+				adm.Patch("/admin/payment-complaints/{id}", a.handleAdminUpdatePaymentComplaint)
 				adm.Get("/admin/refunds", a.handleAdminListRefunds)
 				adm.Post("/admin/refunds/{id}/review", a.handleAdminReviewRefund)
 

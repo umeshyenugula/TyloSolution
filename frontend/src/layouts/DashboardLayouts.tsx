@@ -55,11 +55,11 @@ function IsolatedPortalLayout({
 
   const sidebarContent = (onNavigate?: () => void) => (
     <>
-      <div className="border-b border-black/10 p-5 dark:border-white/10">
+      <div className="border-b border-[#2B2927]/10 p-5 dark:border-white/10">
         <BrandLogo />
-        <div className="mt-4 border-l-2 border-[#0009F2] pl-3">
-          <p className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#0009F2] dark:text-[#9AA1FF]">{portalLabel}</p>
-          <p className="mt-0.5 truncate text-xs text-black/65 dark:text-white/65">{displayName}</p>
+        <div className="mt-4 border-l-2 border-[#62644E] pl-3">
+          <p className="eyebrow-mono">{portalLabel}</p>
+          <p className="mt-0.5 truncate text-xs text-[#2B2927]/65 dark:text-white/65">{displayName}</p>
         </div>
       </div>
       <nav className="flex-1 overflow-y-auto p-3 space-y-1">
@@ -70,10 +70,10 @@ function IsolatedPortalLayout({
             end={item.end}
             onClick={onNavigate}
             className={({ isActive }) =>
-              `flex items-center gap-3 rounded-[6px] px-3.5 py-2.5 text-sm font-medium transition-all ${
+              `flex items-center gap-3 rounded-[8px] px-3.5 py-2.5 text-sm font-medium transition-all ${
                 isActive
-                  ? 'bg-[#0009F2] text-white'
-                  : 'text-black/75 hover:bg-[#EEECE9] hover:text-[#0009F2] dark:text-white/75 dark:hover:bg-white/5 dark:hover:text-[#9AA1FF]'
+                  ? 'bg-[#62644E] text-white shadow-sm'
+                  : 'text-[#2B2927]/75 hover:bg-[#EBE7DA] hover:text-[#2B2927] dark:text-white/75 dark:hover:bg-white/5 dark:hover:text-white'
               }`
             }
           >
@@ -82,11 +82,11 @@ function IsolatedPortalLayout({
           </NavLink>
         ))}
       </nav>
-      <div className="border-t border-black/10 p-3 space-y-2 dark:border-white/10">
+      <div className="border-t border-[#2B2927]/10 p-3 space-y-2 dark:border-white/10">
         <button
           type="button"
           onClick={toggle}
-          className="flex w-full items-center gap-2 rounded-[5px] border border-black/15 px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider hover:border-[#0009F2] hover:text-[#0009F2] dark:border-white/15"
+          className="flex w-full items-center gap-2 rounded-[8px] border border-[#2B2927]/15 px-3 py-2 text-xs font-medium hover:border-[#62644E] hover:text-[#62644E] dark:border-white/15"
         >
           {dark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
           {dark ? 'Light Theme' : 'Dark Theme'}
@@ -97,7 +97,7 @@ function IsolatedPortalLayout({
             await logout();
             navigate(loginPath);
           }}
-          className="flex w-full items-center gap-2 rounded-[5px] border border-red-700/25 px-3 py-2 font-mono text-[11px] font-medium uppercase tracking-wider text-red-700 hover:bg-red-700/10 dark:text-red-300"
+          className="flex w-full items-center gap-2 rounded-[8px] border border-[#E8361E]/25 px-3 py-2 text-xs font-medium text-[#B32411] hover:bg-[#E8361E]/10 dark:text-[#FF8A7A]"
         >
           <LogOut className="h-3.5 w-3.5" />
           Sign Out
@@ -107,21 +107,21 @@ function IsolatedPortalLayout({
   );
 
   return (
-    <div className="min-h-screen flex bg-[#EEECE9] text-black dark:bg-[#0A0A0A] dark:text-[#F5F4F0]">
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-black/10 bg-white dark:border-white/10 dark:bg-[#141414] md:flex">
+    <div className="min-h-screen flex bg-[#F2EFE5] text-[#2B2927] dark:bg-[#141412] dark:text-[#F2EFE5]">
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-[#2B2927]/10 bg-[#FCFBF4] dark:border-white/10 dark:bg-[#1D1C19] md:flex">
         {sidebarContent()}
       </aside>
 
       {/* Mobile Hamburger Drawer */}
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Portal Navigation">
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setMobileNavOpen(false)} />
-          <aside className="fixed inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-black/10 bg-white shadow-2xl dark:border-white/10 dark:bg-[#141414]">
+          <div className="fixed inset-0 bg-[#2B2927]/60 backdrop-blur-sm" onClick={() => setMobileNavOpen(false)} />
+          <aside className="fixed inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-[#2B2927]/10 bg-[#FCFBF4] shadow-2xl dark:border-white/10 dark:bg-[#1D1C19]">
             <div className="flex justify-end px-4 pt-3">
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
-                className="rounded-[5px] border border-black/15 p-2 dark:border-white/15"
+                className="rounded-[8px] border border-[#2B2927]/15 p-2 dark:border-white/15"
                 aria-label="Close portal menu"
               >
                 <X className="h-4 w-4" />
@@ -133,23 +133,23 @@ function IsolatedPortalLayout({
       )}
 
       <div className="flex flex-1 flex-col min-w-0">
-        <header className="flex items-center justify-between gap-3 border-b border-black/10 bg-white/90 px-4 py-3.5 backdrop-blur-md dark:border-white/10 dark:bg-[#141414]/90 sm:px-6 lg:px-8">
+        <header className="flex items-center justify-between gap-3 border-b border-[#2B2927]/10 bg-[#FCFBF4]/90 px-4 py-3.5 backdrop-blur-md dark:border-white/10 dark:bg-[#1D1C19]/90 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="rounded-[5px] border border-black/20 p-2 md:hidden dark:border-white/20"
+              className="rounded-[8px] border border-[#2B2927]/20 p-2 md:hidden dark:border-white/20"
               aria-label="Open portal navigation"
             >
               <Menu className="h-4 w-4" />
             </button>
             <div className="min-w-0">
-              <p className="font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[#0009F2] dark:text-[#9AA1FF] truncate">{portalLabel}</p>
-              <p className="text-xs text-black/55 dark:text-white/55 truncate">Signed in as {user.email}</p>
+              <p className="eyebrow-mono truncate">{portalLabel}</p>
+              <p className="text-xs text-[#2B2927]/60 dark:text-white/60 truncate">Signed in as {user.email}</p>
             </div>
           </div>
           <div className="flex items-center gap-2 md:hidden shrink-0">
-            <button type="button" onClick={toggle} className="rounded-[5px] border border-black/20 p-2 dark:border-white/20" aria-label="Toggle theme">
+            <button type="button" onClick={toggle} className="rounded-[8px] border border-[#2B2927]/20 p-2 dark:border-white/20" aria-label="Toggle theme">
               {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
           </div>

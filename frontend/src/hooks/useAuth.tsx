@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiRequest } from '../services/api';
+import { apiRequest, clearCsrfToken } from '../services/api';
 import { User } from '../types';
 
 interface AuthState {
@@ -37,12 +37,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     await apiRequest('/auth/logout', { method: 'POST' }).catch(() => {});
+    clearCsrfToken();
     setUser(null);
     setDisplayName('');
   }, []);
 
   const logoutAll = useCallback(async () => {
     await apiRequest('/auth/logout-all', { method: 'POST' }).catch(() => {});
+    clearCsrfToken();
     setUser(null);
     setDisplayName('');
   }, []);

@@ -49,6 +49,7 @@ export function AdminTracksPage() {
     price_inr: 2499, duration_weeks: 8, eligibility: 'Undergraduate / Graduate Students',
     prerequisites: 'Programming basics', payment_policy: 'PAYMENT_BEFORE_REVIEW', status: 'PUBLISHED', is_featured: true,
   });
+  const [submitting, setSubmitting] = useState(false);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
 
@@ -63,24 +64,39 @@ export function AdminTracksPage() {
   }
   useEffect(() => { load(); }, []);
 
+  function toSlug(val: string): string {
+    return val.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+
   async function createTrack(e: React.FormEvent) {
     e.preventDefault();
     setErr(''); setMsg('');
+    const { price_inr, ...trackFields } = form;
+    const cleanSlug = toSlug(trackFields.slug || trackFields.title);
+    if (!cleanSlug) {
+      setErr('Please enter a valid track title and URL slug (e.g. cloud-devops-engineering).');
+      return;
+    }
+    setSubmitting(true);
     try {
       await apiRequest('/admin/internships', {
         method: 'POST',
         body: JSON.stringify({
-          ...form,
-          enrollment_price_paise: Math.round(Number(form.price_inr) * 100),
-          duration_label: `${form.duration_weeks} Weeks`,
-          duration_weeks: Number(form.duration_weeks),
+          ...trackFields,
+          slug: cleanSlug,
+          enrollment_price_paise: Math.max(0, Math.round(Number(price_inr || 0) * 100)),
+          duration_label: `${Math.max(1, Number(form.duration_weeks || 8))} Weeks`,
+          duration_weeks: Math.max(1, Number(form.duration_weeks || 8)),
+          learning_outcomes: [],
         }),
       });
       setMsg('Internship track created.');
-      setForm({ ...form, title: '', slug: '' });
+      setForm({ ...form, title: '', slug: '', short_description: '', description: '' });
       load();
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Creation failed');
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -111,7 +127,9 @@ export function AdminTracksPage() {
         </div>
         <input required placeholder="Short summary" className="input-field" value={form.short_description} onChange={(e) => setForm({ ...form, short_description: e.target.value })} />
         <textarea required rows={2} placeholder="Detailed description" className="input-field" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-        <button type="submit" className="btn-primary text-xs uppercase">Create Track</button>
+        <button type="submit" disabled={submitting} className="btn-primary text-xs uppercase">
+          {submitting ? 'Creating Track...' : 'Create Track'}
+        </button>
       </form>
 
       <div className="space-y-3">
@@ -145,7 +163,9 @@ export function AdminModulesPage() {
   const [desc, setDesc] = useState('');
   const [contentHtml, setContentHtml] = useState('');
   const [prereq, setPrereq] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
 
   useEffect(() => {
     apiRequest<InternshipTrack[]>('/admin/internships').then((d) => {
@@ -156,12 +176,18 @@ export function AdminModulesPage() {
 
   async function loadMods(tid: string) {
     if (!tid) return;
-    const d = await apiRequest<CourseModule[]>(`/admin/tracks/${tid}/modules`);
-    setModules(d || []);
+    try {
+      const d = await apiRequest<CourseModule[]>(`/admin/tracks/${tid}/modules`);
+      setModules(d || []);
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Failed to load modules');
+    }
   }
   useEffect(() => { loadMods(trackId); }, [trackId]);
 
   function startEdit(m: CourseModule) {
+    setErr('');
+    setMsg('');
     setEditingId(m.id);
     setTitle(m.title);
     setDesc(m.description);
@@ -179,31 +205,48 @@ export function AdminModulesPage() {
 
   async function saveModule(e: React.FormEvent) {
     e.preventDefault();
-    if (editingId) {
-      await apiRequest(`/admin/modules/${editingId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          title,
-          description: desc,
-          content_html: contentHtml,
-          prerequisite_module_id: prereq || '',
-          change_summary: 'Updated module HTML learning content',
-        }),
-      });
-      setMsg('Module learning content updated.');
-    } else {
-      await apiRequest(`/admin/tracks/${trackId}/modules`, {
-        method: 'POST',
-        body: JSON.stringify({
-          title, description: desc, content_html: contentHtml, display_order: modules.length + 1,
-          is_required: true, estimated_minutes: 90,
-          prerequisite_module_id: prereq || null,
-        }),
-      });
-      setMsg('Module created with HTML learning content.');
+    setErr('');
+    setMsg('');
+    if (!editingId && !trackId) {
+      setErr('Please select an internship track first.');
+      return;
     }
-    resetForm();
-    loadMods(trackId);
+    setSubmitting(true);
+    try {
+      if (editingId) {
+        await apiRequest(`/admin/modules/${editingId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            title,
+            description: desc,
+            content_html: contentHtml,
+            prerequisite_module_id: prereq || '',
+            change_summary: 'Updated module HTML learning content',
+          }),
+        });
+        setMsg('Module learning content updated.');
+      } else {
+        await apiRequest(`/admin/tracks/${trackId}/modules`, {
+          method: 'POST',
+          body: JSON.stringify({
+            title,
+            description: desc,
+            content_html: contentHtml,
+            display_order: modules.length + 1,
+            is_required: true,
+            estimated_minutes: 90,
+            prerequisite_module_id: prereq || null,
+          }),
+        });
+        setMsg('Module created with HTML learning content.');
+      }
+      resetForm();
+      await loadMods(trackId);
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Could not save module');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -214,6 +257,7 @@ export function AdminModulesPage() {
           {tracks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
         </select>
       </div>
+      {err && <ErrorBanner message={err} />}
       {msg && <div className="border border-emerald-700/40 bg-emerald-700/10 p-3 text-sm">{msg}</div>}
       <form onSubmit={saveModule} className="card-sharp p-6 space-y-3">
         <div className="flex items-center justify-between">
@@ -229,7 +273,9 @@ export function AdminModulesPage() {
         </div>
         <textarea required rows={2} placeholder="Short module summary" className="input-field" value={desc} onChange={(e) => setDesc(e.target.value)} />
         <ModuleContentEditor value={contentHtml} onChange={setContentHtml} />
-        <button type="submit" className="btn-primary text-xs uppercase">{editingId ? 'Update Module Content' : 'Create Module'}</button>
+        <button type="submit" disabled={submitting} className="btn-primary text-xs uppercase">
+          {submitting ? 'Saving Module...' : editingId ? 'Update Module Content' : 'Create Module'}
+        </button>
       </form>
       <div className="space-y-2">
         {modules.map((m) => (
@@ -410,6 +456,8 @@ export function AdminEvaluatorsPage() {
   const [form, setForm] = useState({ email: '', full_name: '', phone: '', designation: 'Senior Track Evaluator', bio: '' });
   const [assign, setAssign] = useState({ evaluator_id: '', track_id: '', can_edit_content: false });
   const [inviteToken, setInviteToken] = useState('');
+  const [inviteURL, setInviteURL] = useState('');
+  const [emailWarning, setEmailWarning] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
 
@@ -427,11 +475,16 @@ export function AdminEvaluatorsPage() {
 
   async function createEval(e: React.FormEvent) {
     e.preventDefault();
-    setErr(''); setMsg('');
+    setErr(''); setMsg(''); setEmailWarning(''); setInviteToken(''); setInviteURL('');
     try {
-      const res = await apiRequest<{ invitation_token?: string }>('/admin/evaluators', { method: 'POST', body: JSON.stringify(form) });
-      setMsg('Evaluator provisioned and activation invite sent.');
+      const res = await apiRequest<{ invitation_token?: string; invite_url?: string; email_sent?: boolean; email_error?: string }>('/admin/evaluators', { method: 'POST', body: JSON.stringify(form) });
+      if (res?.email_sent === false) {
+        setEmailWarning(`Account provisioned, but email delivery failed: ${res.email_error || 'Resend rejected the recipient (verify domain in Resend or share the activation link below).'}`);
+      } else {
+        setMsg('Evaluator provisioned and activation email sent.');
+      }
       if (res?.invitation_token) setInviteToken(res.invitation_token);
+      if (res?.invite_url) setInviteURL(res.invite_url);
       setForm({ email: '', full_name: '', phone: '', designation: 'Senior Track Evaluator', bio: '' });
       load();
     } catch (error) {
@@ -439,14 +492,35 @@ export function AdminEvaluatorsPage() {
     }
   }
 
+  async function resendInvite(id: string) {
+    setErr(''); setMsg(''); setEmailWarning(''); setInviteToken(''); setInviteURL('');
+    try {
+      const res = await apiRequest<{ invitation_token?: string; invite_url?: string; email_sent?: boolean; email_error?: string }>(`/admin/evaluators/${id}/resend-invite`, { method: 'POST' });
+      if (res?.email_sent === false) {
+        setEmailWarning(`Fresh activation token created, but email delivery failed: ${res.email_error || 'Resend delivery rejected.'}`);
+      } else {
+        setMsg('Fresh invitation email dispatched to evaluator.');
+      }
+      if (res?.invitation_token) setInviteToken(res.invitation_token);
+      if (res?.invite_url) setInviteURL(res.invite_url);
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Resend failed');
+    }
+  }
+
   async function assignTrack(e: React.FormEvent) {
     e.preventDefault();
-    await apiRequest(`/admin/evaluators/${assign.evaluator_id}/tracks`, {
-      method: 'POST',
-      body: JSON.stringify({ track_id: assign.track_id, can_edit_content: assign.can_edit_content }),
-    });
-    setMsg('Evaluator assigned to track.');
-    load();
+    setErr(''); setMsg('');
+    try {
+      await apiRequest(`/admin/evaluators/${assign.evaluator_id}/tracks`, {
+        method: 'POST',
+        body: JSON.stringify({ track_id: assign.track_id, can_edit_content: assign.can_edit_content }),
+      });
+      setMsg('Evaluator assigned to track.');
+      load();
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Assignment failed');
+    }
   }
 
   return (
@@ -454,9 +528,23 @@ export function AdminEvaluatorsPage() {
       <h1 className="font-heading text-3xl font-bold">Evaluator Management</h1>
       {err && <ErrorBanner message={err} />}
       {msg && <div className="border border-emerald-700/40 bg-emerald-700/10 p-3 text-sm">{msg}</div>}
-      {inviteToken && (
-        <div className="border border-gold bg-neutral-bg p-3 text-xs dark:bg-charcoal">
-          <strong>Dev Invitation Token:</strong> <code>{inviteToken}</code> (Activate at <code>/officer/activate?token=...</code>)
+      {emailWarning && (
+        <div className="border border-amber-700/40 bg-amber-600/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+          {emailWarning}
+        </div>
+      )}
+      {(inviteToken || inviteURL) && (
+        <div className="border border-gold bg-neutral-bg p-3 text-xs space-y-1 dark:bg-charcoal">
+          {inviteURL && (
+            <p className="break-all">
+              <strong>Activation Link:</strong> <code>{inviteURL}</code>
+            </p>
+          )}
+          {inviteToken && (
+            <p className="break-all">
+              <strong>Invitation Token:</strong> <code>{inviteToken}</code> (Activate at <code>/officer/activate?token=...</code>)
+            </p>
+          )}
         </div>
       )}
 
@@ -492,7 +580,14 @@ export function AdminEvaluatorsPage() {
               <p className="font-bold">{ev.profile.full_name} — <span className="text-xs font-normal">{ev.user.email}</span></p>
               <p className="text-xs text-charcoal/70 dark:text-white/70">{ev.profile.designation} • Assigned Tracks: {ev.assigned_tracks?.length || 0}</p>
             </div>
-            <StatusBadge status={ev.user.account_status} />
+            <div className="flex items-center gap-2">
+              {ev.user.account_status === 'PENDING_VERIFICATION' && (
+                <button type="button" onClick={() => resendInvite(ev.user.id)} className="btn-secondary px-3 py-1 text-xs">
+                  Resend Invite
+                </button>
+              )}
+              <StatusBadge status={ev.user.account_status} />
+            </div>
           </div>
         ))}
       </div>

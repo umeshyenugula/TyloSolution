@@ -12,49 +12,55 @@
 
   body {
     font-family: 'Geist', system-ui, sans-serif;
-    line-height: 1.55;
-    background-color: #EEECE9;
-    color: #0A0A0A;
+    line-height: 1.6;
+    background-color: #F2EFE5;
+    color: #2B2927;
   }
 
   .dark body {
-    background-color: #0A0A0A;
-    color: #F5F4F0;
+    background-color: #141412;
+    color: #F2EFE5;
   }
 
-  h1, h2, h3 {
+  h1, h2 {
+    font-family: 'Instrument Serif', Georgia, serif;
+    letter-spacing: -0.02em;
+    font-weight: 400;
+  }
+
+  h3 {
     font-family: 'Geist', system-ui, sans-serif;
-    letter-spacing: -0.03em;
+    letter-spacing: -0.02em;
   }
 }
 
 @layer components {
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-[5px] bg-[#0009F2] px-5 py-2.5 font-mono text-xs font-medium uppercase tracking-[0.08em] text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#0007C8] focus:outline-none focus:ring-2 focus:ring-[#0009F2] focus:ring-offset-2 disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-[8px] bg-[#62644E] px-5 py-2.5 font-sans text-sm font-medium text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#4D4F3D] hover:shadow-[0_6px_18px_rgba(98,100,78,0.28)] focus:outline-none focus:ring-2 focus:ring-[#62644E] focus:ring-offset-2 disabled:opacity-50;
   }
 
   .btn-secondary {
-    @apply inline-flex items-center justify-center gap-2 rounded-[5px] border border-black/20 bg-white px-5 py-2.5 font-mono text-xs font-medium uppercase tracking-[0.08em] text-black transition-all duration-200 hover:-translate-y-0.5 hover:border-[#0009F2] hover:text-[#0009F2] dark:border-white/20 dark:bg-[#141414] dark:text-white dark:hover:border-[#3B44FF] dark:hover:text-[#9AA1FF];
+    @apply inline-flex items-center justify-center gap-2 rounded-[8px] border border-[#2B2927]/15 bg-[#FCFBF4] px-5 py-2.5 font-sans text-sm font-medium text-[#2B2927] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#62644E] hover:bg-white dark:border-white/15 dark:bg-[#22211E] dark:text-[#F2EFE5] dark:hover:border-[#8D9070];
   }
 
   .input-field {
-    @apply w-full rounded-[6px] border border-black/15 bg-white px-3.5 py-2.5 text-sm text-black placeholder:text-black/40 transition-colors focus:border-[#0009F2] focus:outline-none dark:border-white/15 dark:bg-[#141414] dark:text-white dark:placeholder:text-white/40 dark:focus:border-[#3B44FF];
+    @apply w-full rounded-[8px] border border-[#2B2927]/15 bg-[#FCFBF4] px-3.5 py-2.5 text-sm text-[#2B2927] placeholder:text-[#2B2927]/40 transition-colors focus:border-[#62644E] focus:bg-white focus:outline-none dark:border-white/15 dark:bg-[#1D1C19] dark:text-[#F2EFE5] dark:placeholder:text-white/40 dark:focus:border-[#8D9070];
   }
 
   .card-sharp {
-    @apply rounded-[8px] border border-black/10 bg-white transition-all duration-300 dark:border-white/10 dark:bg-[#141414];
+    @apply rounded-[12px] border border-[#2B2927]/10 bg-[#FCFBF4] transition-all duration-300 dark:border-white/10 dark:bg-[#1D1C19];
   }
 
   .eyebrow-mono {
-    @apply font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[#0009F2] dark:text-[#9AA1FF];
+    @apply font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[#62644E] dark:text-[#A3A68B];
   }
 }
 
-/* Scroll & Entrance Choreography matching brikken.co */
-@keyframes brikkenRise {
+/* Vestris calm ease + Ouro studio tactile motion */
+@keyframes calmRise {
   from {
     opacity: 0;
-    transform: translate3d(0, 26px, 0);
+    transform: translate3d(0, 22px, 0);
   }
   to {
     opacity: 1;
@@ -62,24 +68,30 @@
   }
 }
 
-@keyframes orbFloat {
+@keyframes leafSway {
   0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) rotate(0deg);
   }
-  33% {
-    transform: translate3d(4%, -5%, 0) scale(1.06);
-  }
-  66% {
-    transform: translate3d(-4%, 4%, 0) scale(0.96);
+  50% {
+    transform: translate3d(4px, -6px, 0) rotate(1.4deg);
   }
 }
 
-@keyframes orbFloatReverse {
+@keyframes leafSwayReverse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-5px, -4px, 0) rotate(-1.6deg);
+  }
+}
+
+@keyframes mossOrbFloat {
   0%, 100% {
     transform: translate3d(0, 0, 0) scale(1);
   }
   50% {
-    transform: translate3d(-5%, -4%, 0) scale(1.08);
+    transform: translate3d(4%, -5%, 0) scale(1.06);
   }
 }
 
@@ -94,8 +106,8 @@
 
 .reveal-block {
   opacity: 0;
-  transform: translate3d(0, 24px, 0);
-  transition: opacity 720ms cubic-bezier(0.16, 1, 0.3, 1), transform 720ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform: translate3d(0, 20px, 0);
+  transition: opacity 780ms cubic-bezier(0.16, 1, 0.3, 1), transform 780ms cubic-bezier(0.16, 1, 0.3, 1);
   will-change: opacity, transform;
 }
 
@@ -105,7 +117,17 @@
 }
 
 .hero-rise {
-  animation: brikkenRise 800ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: calmRise 850ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.leaf-sway {
+  animation: leafSway 9s ease-in-out infinite;
+  transform-origin: bottom left;
+}
+
+.leaf-sway-reverse {
+  animation: leafSwayReverse 11s ease-in-out infinite;
+  transform-origin: bottom right;
 }
 
 .aurora-orb {
@@ -115,39 +137,26 @@
   will-change: transform;
 }
 
-.aurora-orb-cobalt {
-  top: -20%;
-  right: -8%;
-  height: 480px;
-  width: 480px;
-  background: radial-gradient(circle, rgba(0, 9, 242, 0.14) 0%, rgba(0, 9, 242, 0) 70%);
-  animation: orbFloat 20s ease-in-out infinite;
-}
-
-.aurora-orb-stone {
-  left: -10%;
-  bottom: -20%;
+.aurora-orb-moss {
+  top: -16%;
+  right: -6%;
   height: 440px;
   width: 440px;
-  background: radial-gradient(circle, rgba(10, 10, 10, 0.08) 0%, rgba(10, 10, 10, 0) 70%);
-  animation: orbFloatReverse 24s ease-in-out infinite;
+  background: radial-gradient(circle, rgba(98, 100, 78, 0.16) 0%, rgba(98, 100, 78, 0) 70%);
+  animation: mossOrbFloat 20s ease-in-out infinite;
 }
 
-.dark .aurora-orb-cobalt {
-  background: radial-gradient(circle, rgba(0, 9, 242, 0.32) 0%, rgba(0, 9, 242, 0) 70%);
+.aurora-orb-warm {
+  left: -10%;
+  bottom: -18%;
+  height: 440px;
+  width: 440px;
+  background: radial-gradient(circle, rgba(232, 54, 30, 0.08) 0%, rgba(232, 54, 30, 0) 70%);
+  animation: mossOrbFloat 24s ease-in-out infinite reverse;
 }
 
-.dark .aurora-orb-stone {
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 70%);
-}
-
-.brikken-hairline-grid {
-  background-image: linear-gradient(to right, rgba(0, 0, 0, 0.055) 1px, transparent 1px);
-  background-size: 20% 100%;
-}
-
-.dark .brikken-hairline-grid {
-  background-image: linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+.dark .aurora-orb-moss {
+  background: radial-gradient(circle, rgba(122, 125, 98, 0.24) 0%, rgba(98, 100, 78, 0) 70%);
 }
 
 .cobalt-sweep-line {
@@ -159,15 +168,17 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
-  animation: subtleSweep 6s ease-in-out infinite;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: subtleSweep 7s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aurora-orb-cobalt,
-  .aurora-orb-stone,
+  .aurora-orb-moss,
+  .aurora-orb-warm,
   .cobalt-sweep-line::after,
-  .hero-rise {
+  .hero-rise,
+  .leaf-sway,
+  .leaf-sway-reverse {
     animation: none;
   }
   .reveal-block {
@@ -178,11 +189,11 @@
 }
 
 .module-prose h2 {
-  @apply mt-4 mb-2 font-heading text-xl font-bold text-charcoal dark:text-white;
+  @apply mt-4 mb-2 font-serif text-2xl text-[#2B2927] dark:text-white;
 }
 
 .module-prose h3 {
-  @apply mt-3 mb-1.5 font-heading text-lg font-semibold text-[#0009F2] dark:text-[#9AA1FF];
+  @apply mt-3 mb-1.5 font-sans text-lg font-semibold text-[#62644E] dark:text-[#A3A68B];
 }
 
 .module-prose p {
@@ -198,17 +209,17 @@
 }
 
 .module-prose code {
-  @apply rounded bg-black/10 px-1.5 py-0.5 font-mono text-xs dark:bg-white/10;
+  @apply rounded bg-[#2B2927]/10 px-1.5 py-0.5 font-mono text-xs dark:bg-white/10;
 }
 
 .module-prose pre {
-  @apply my-3 overflow-x-auto rounded-[6px] border border-black/15 bg-[#EEECE9] p-3 font-mono text-xs dark:border-white/15 dark:bg-[#0A0A0A];
+  @apply my-3 overflow-x-auto rounded-[8px] border border-[#2B2927]/15 bg-[#EBE7DA] p-3 font-mono text-xs dark:border-white/15 dark:bg-[#141412];
 }
 
 .module-prose blockquote {
-  @apply my-3 border-l-4 border-l-[#0009F2] bg-[#EEECE9] px-4 py-2.5 text-sm dark:bg-[#0A0A0A];
+  @apply my-3 border-l-4 border-l-[#62644E] bg-[#EBE7DA] px-4 py-2.5 text-sm dark:bg-[#141412];
 }
 
 .module-prose a {
-  @apply text-[#0009F2] underline dark:text-[#9AA1FF];
+  @apply text-[#62644E] underline dark:text-[#A3A68B];
 }

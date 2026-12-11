@@ -1,5 +1,13 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
+// In-memory CSRF token fallback for cross-origin deployments (e.g. Vercel -> Render),
+// where document.cookie cannot inspect cookies belonging to the API origin.
+let memoryCsrfToken = '';
+
+export function clearCsrfToken(): void {
+  memoryCsrfToken = '';
+}
+
 function getCookie(name: string): string {
   const match = document.cookie.match(new RegExp('(^| )' + name + '=([^;]+)'));
   return match ? decodeURIComponent(match[2]) : '';
@@ -22,7 +30,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     headers.set('Content-Type', 'application/json');
   }
   if (method !== 'GET' && method !== 'HEAD') {
-    const csrf = getCookie('tylo_csrf');
+    const csrf = getCookie('tylo_csrf') || memoryCsrfToken;
     if (csrf) {
       headers.set('X-CSRF-Token', csrf);
     }
@@ -34,7 +42,15 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     credentials: 'include',
   });
 
+  const headerCsrf = res.headers.get('X-CSRF-Token');
+  if (headerCsrf) {
+    memoryCsrfToken = headerCsrf;
+  }
+
   const body = await res.json().catch(() => ({}));
+  if (body && typeof body === 'object' && body.data && typeof body.data.csrf_token === 'string' && body.data.csrf_token) {
+    memoryCsrfToken = body.data.csrf_token;
+  }
   if (!res.ok || body.success === false) {
     const code = body?.error?.code || 'REQUEST_FAILED';
     const message = body?.error?.message || `Request failed with status ${res.status}`;

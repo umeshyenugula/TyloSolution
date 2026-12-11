@@ -1,0 +1,55 @@
+services:
+  - type: web
+    name: tylosolution-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_NAME
+        value: TyloSolution
+      - key: APP_URL
+        value: https://tylosolution.vercel.app
+      - key: API_URL
+        value: https://tylosolution.onrender.com
+      - key: FRONTEND_ORIGIN
+        value: https://tylosolution.vercel.app
+      - key: PUBLIC_VERIFY_BASE_URL
+        value: https://tylosolution.vercel.app/verify
+      - key: PORT
+        value: "8080"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAME_SITE
+        value: None
+      - key: SESSION_TTL_HOURS
+        value: "168"
+      - key: SESSION_IDLE_MINUTES
+        value: "120"
+      - key: EMAIL_PROVIDER
+        value: resend
+      - key: EMAIL_FROM
+        value: noreply@umeshyenugula.me
+      - key: STORAGE_LOCAL_ROOT
+        value: /app/storage_data
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: CSRF_SECRET
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+    disk:
+      name: tylosolution-storage
+      mountPath: /app/storage_data
+      sizeGB: 5

@@ -240,125 +240,212 @@ func (s *Service) Revoke(ctx context.Context, certID, adminID, reason, ip, reqID
 	return revoked, nil
 }
 
-// RenderCertificatePDF builds an official landscape PDF featuring Maroon (#762B42), White (#FFFFFF),
-// minimal Gold (#C6A46A) accents, calligraphic display typography, and an embedded verification QR code.
+// RenderCertificatePDF builds an archival ivory A4 Portrait certificate inspired by classic engraved stationery:
+// warm parchment canvas, filigree corner & center scrollwork, timeless serif typography, editorial citation,
+// stylized vector signatory, centered QR verification code, and serial certification metadata.
 func RenderCertificatePDF(cert *domain.Certificate) ([]byte, error) {
 	qrBytes, err := qrcode.Encode(cert.VerificationURL, qrcode.Medium, 256)
 	if err != nil {
 		return nil, err
 	}
 
-	pdf := fpdf.New("L", "mm", "A4", "")
+	pdf := fpdf.New("P", "mm", "A4", "")
 	pdf.SetAutoPageBreak(false, 0)
 	pdf.AddPage()
 
-	// White canvas (297 x 210 mm)
-	pdf.SetFillColor(255, 255, 255)
-	pdf.Rect(0, 0, 297, 210, "F")
+	// Subtle warm ivory paper canvas (210 x 297 mm Portrait)
+	pdf.SetFillColor(250, 248, 243)
+	pdf.Rect(0, 0, 210, 297, "F")
 
-	// Outer Maroon border (#762B42 -> RGB 118, 43, 66)
-	pdf.SetDrawColor(118, 43, 66)
-	pdf.SetLineWidth(2.4)
-	pdf.Rect(10, 10, 277, 190, "D")
-
-	// Inner Gold hairline accent (#C6A46A -> RGB 198, 164, 106)
-	pdf.SetDrawColor(198, 164, 106)
-	pdf.SetLineWidth(0.7)
-	pdf.Rect(14, 14, 269, 182, "D")
-
-	// Header maroon seal bar
-	pdf.SetFillColor(118, 43, 66)
-	pdf.Rect(14, 14, 269, 22, "F")
-
-	pdf.SetTextColor(255, 255, 255)
-	pdf.SetFont("Times", "B", 16)
-	pdf.SetXY(22, 19)
-	pdf.CellFormat(160, 10, "TYLOSOLUTION", "", 0, "L", false, 0, "")
-
-	pdf.SetTextColor(198, 164, 106)
-	pdf.SetFont("Helvetica", "B", 9)
-	pdf.SetXY(180, 20)
-	pdf.CellFormat(95, 8, "OFFICIAL INTERNSHIP ACHIEVEMENT CREDENTIAL", "", 0, "R", false, 0, "")
-
-	// Certificate Title
-	pdf.SetTextColor(25, 25, 25)
-	pdf.SetFont("Times", "B", 28)
-	pdf.SetXY(20, 48)
-	pdf.CellFormat(257, 12, "CERTIFICATE OF ACHIEVEMENT", "", 1, "C", false, 0, "")
-
-	pdf.SetDrawColor(198, 164, 106)
-	pdf.SetLineWidth(0.5)
-	pdf.Line(95, 62, 202, 62)
-
-	pdf.SetFont("Helvetica", "", 11)
-	pdf.SetTextColor(80, 80, 80)
-	pdf.SetXY(20, 68)
-	pdf.CellFormat(257, 7, "THIS CREDENTIAL IS PROUDLY AWARDED TO", "", 1, "C", false, 0, "")
-
-	// Recipient Name (Calligraphic serif style in Maroon; paired with Bonheur Royale on web)
-	pdf.SetFont("Times", "BI", 32)
-	pdf.SetTextColor(118, 43, 66)
-	pdf.SetXY(20, 79)
-	pdf.CellFormat(257, 14, cert.StudentNameSnapshot, "", 1, "C", false, 0, "")
-
-	pdf.SetFont("Helvetica", "", 11)
-	pdf.SetTextColor(60, 60, 60)
-	pdf.SetXY(25, 98)
-	pdf.CellFormat(247, 7, "for successfully completing the structured industry internship programme in", "", 1, "C", false, 0, "")
-
-	// Track Title
-	pdf.SetFont("Times", "BI", 22)
-	pdf.SetTextColor(25, 25, 25)
-	pdf.SetXY(20, 108)
-	pdf.CellFormat(257, 11, cert.TrackTitleSnapshot, "", 1, "C", false, 0, "")
-
-	// Achievement tier badge
-	pdf.SetFillColor(247, 246, 245)
-	pdf.SetDrawColor(198, 164, 106)
-	pdf.Rect(83, 125, 131, 16, "DF")
-	pdf.SetFont("Helvetica", "B", 11)
-	pdf.SetTextColor(118, 43, 66)
-	pdf.SetXY(83, 128)
-	pdf.CellFormat(131, 10, fmt.Sprintf("ACHIEVEMENT TIER: %s   |   DURATION: %s", cert.AchievementLevel, strings.ToUpper(cert.DurationSnapshot)), "", 1, "C", false, 0, "")
-
-	if cert.Status == domain.CertRevoked {
-		pdf.SetFont("Helvetica", "B", 16)
-		pdf.SetTextColor(185, 28, 28)
-		pdf.SetXY(20, 145)
-		pdf.CellFormat(257, 8, "STATUS: REVOKED / INVALIDATED", "", 1, "C", false, 0, "")
+	// Subtle layered wavy micro-watermark lines across backdrop (very light warm tint)
+	pdf.SetDrawColor(242, 239, 231)
+	pdf.SetLineWidth(0.25)
+	for wy := 30.0; wy <= 265.0; wy += 18.0 {
+		pdf.CurveBezierCubic(16, wy, 72, wy-5, 138, wy+5, 194, wy, "D")
 	}
 
-	// Footer metadata, QR code & signatory
-	pdf.SetTextColor(25, 25, 25)
-	pdf.SetFont("Helvetica", "B", 9)
-	pdf.SetXY(24, 158)
-	pdf.CellFormat(90, 5, "CERTIFICATE ID: "+cert.CID, "", 1, "L", false, 0, "")
-	pdf.SetFont("Helvetica", "", 8.5)
-	pdf.SetXY(24, 164)
-	pdf.CellFormat(90, 5, "ISSUE DATE: "+cert.IssuedAt.In(time.FixedZone("IST", 5*3600+1800)).Format("02 Jan 2006"), "", 1, "L", false, 0, "")
-	pdf.SetXY(24, 170)
-	pdf.CellFormat(120, 5, "VERIFY AT: "+cert.VerificationURL, "", 1, "L", false, 0, "")
+	// Hairline engraved outer frame with gaps for corner & top/bottom filigree
+	pdf.SetDrawColor(172, 168, 159)
+	pdf.SetLineWidth(0.35)
+	// Top segments
+	pdf.Line(30, 11, 95, 11)
+	pdf.Line(115, 11, 180, 11)
+	// Bottom segments
+	pdf.Line(30, 286, 95, 286)
+	pdf.Line(115, 286, 180, 286)
+	// Side segments
+	pdf.Line(11, 30, 11, 267)
+	pdf.Line(199, 30, 199, 267)
 
-	// Embed QR code
+	// Decorative vector filigree in all four corners & top/bottom centers
+	drawCertCornerFiligree(pdf, 11, 11, 1, 1)
+	drawCertCornerFiligree(pdf, 199, 11, -1, 1)
+	drawCertCornerFiligree(pdf, 11, 286, 1, -1)
+	drawCertCornerFiligree(pdf, 199, 286, -1, -1)
+	drawCertCenterCrest(pdf, 105, 11, 1)
+	drawCertCenterCrest(pdf, 105, 286, -1)
+
+	// Top Brand Mark (delicate winged arch + wordmark centered)
+	pdf.SetDrawColor(54, 52, 49)
+	pdf.SetLineWidth(0.45)
+	pdf.CurveBezierCubic(84, 34, 88, 25, 92, 26, 91, 36, "D")
+	pdf.CurveBezierCubic(84, 28, 88, 29, 91, 31, 94, 28, "D")
+	pdf.Circle(88.5, 29, 0.7, "F")
+
+	pdf.SetTextColor(44, 42, 39)
+	pdf.SetFont("Helvetica", "", 12)
+	pdf.SetXY(96, 28)
+	pdf.CellFormat(40, 7, "TyloSolution", "", 0, "L", false, 0, "")
+
+	// Main Certificate Title (classic airy serif)
+	pdf.SetTextColor(32, 31, 29)
+	pdf.SetFont("Times", "", 27)
+	pdf.SetXY(15, 49)
+	pdf.CellFormat(180, 11, "Internship Completion", "", 1, "C", false, 0, "")
+	pdf.SetFont("Times", "", 27)
+	pdf.SetXY(15, 61)
+	pdf.CellFormat(180, 11, "Certificate", "", 1, "C", false, 0, "")
+
+	// Lead-in line
+	pdf.SetFont("Helvetica", "", 11)
+	pdf.SetTextColor(78, 75, 70)
+	pdf.SetXY(20, 82)
+	pdf.CellFormat(170, 6, "Proudly presented to", "", 1, "C", false, 0, "")
+
+	// Recipient Name + subtle dotted hairline
+	pdf.SetFont("Times", "", 31)
+	pdf.SetTextColor(28, 27, 25)
+	pdf.SetXY(18, 96)
+	pdf.CellFormat(174, 15, cert.StudentNameSnapshot, "", 1, "C", false, 0, "")
+	drawDottedLine(pdf, 38, 114.5, 172, 114.5)
+
+	// Editorial Citation Narrative (centered, balanced emphasis)
+	pdf.SetFont("Helvetica", "", 11)
+	pdf.SetTextColor(58, 56, 52)
+	pdf.SetXY(26, 125)
+	pdf.MultiCell(158, 6.2,
+		fmt.Sprintf("For successfully completing the %s structured internship in", strings.TrimSpace(cert.DurationSnapshot)),
+		"", "C", false,
+	)
+
+	pdf.SetFont("Helvetica", "B", 13.5)
+	pdf.SetTextColor(28, 27, 25)
+	pdf.SetXY(22, 134)
+	pdf.MultiCell(166, 6.8, cert.TrackTitleSnapshot+" at TyloSolution.", "", "C", false)
+
+	pdf.SetFont("Helvetica", "", 10.5)
+	pdf.SetTextColor(58, 56, 52)
+	pdf.SetXY(26, 149)
+	pdf.MultiCell(158, 6,
+		fmt.Sprintf("During the programme, %s demonstrated strong execution, technical rigor, and verified competence across evaluated deliverables, graduating with %s standing (%.2f%%).",
+			cert.StudentNameSnapshot, string(cert.AchievementLevel), cert.FinalPercentage),
+		"", "C", false,
+	)
+
+	// Period / Credential Summary Line
+	ist := time.FixedZone("IST", 5*3600+1800)
+	issuedFmt := cert.IssuedAt.In(ist).Format("02 January 2006")
+	pdf.SetFont("Helvetica", "B", 10.5)
+	pdf.SetTextColor(36, 34, 31)
+	pdf.SetXY(20, 178)
+	pdf.CellFormat(170, 6, fmt.Sprintf("Duration: %s   |   Awarded: %s   |   Tier: %s", cert.DurationSnapshot, issuedFmt, string(cert.AchievementLevel)), "", 1, "C", false, 0, "")
+
+	if cert.Status == domain.CertRevoked {
+		pdf.SetFillColor(254, 242, 242)
+		pdf.SetDrawColor(185, 28, 28)
+		pdf.SetLineWidth(0.5)
+		pdf.Rect(28, 192, 154, 11, "DF")
+		pdf.SetFont("Helvetica", "B", 10.5)
+		pdf.SetTextColor(185, 28, 28)
+		pdf.SetXY(28, 194.5)
+		pdf.CellFormat(154, 6, "NOTICE: THIS CREDENTIAL HAS BEEN REVOKED / INVALIDATED", "", 1, "C", false, 0, "")
+	}
+
+	// Bottom 3-Column Layout (Signatory Left · QR Center · Serial & Date Right)
+	// Left Column: Stylized calligraphic signature + dotted hairline + signatory role
+	pdf.SetDrawColor(36, 34, 31)
+	pdf.SetLineWidth(0.55)
+	pdf.CurveBezierCubic(32, 232, 37, 218, 40, 234, 44, 224, "D")
+	pdf.CurveBezierCubic(44, 224, 47, 234, 52, 222, 57, 231, "D")
+	pdf.CurveBezierCubic(57, 231, 61, 227, 65, 231, 70, 229, "D")
+
+	pdf.SetFont("Helvetica", "B", 10)
+	pdf.SetTextColor(32, 31, 29)
+	pdf.SetXY(20, 236)
+	pdf.CellFormat(56, 5.5, "Director of Programmes", "", 1, "C", false, 0, "")
+	drawDottedLine(pdf, 22, 243, 74, 243)
+	pdf.SetFont("Helvetica", "", 9)
+	pdf.SetTextColor(78, 75, 70)
+	pdf.SetXY(20, 245.5)
+	pdf.CellFormat(56, 5, "TyloSolution Internship Board", "", 1, "C", false, 0, "")
+
+	// Center Column: Crisp Embedded Verification QR Code
 	opt := fpdf.ImageOptions{ImageType: "PNG", ReadDpi: true}
 	pdf.RegisterImageOptionsReader("qr-"+cert.CID, opt, bytes.NewReader(qrBytes))
-	pdf.ImageOptions("qr-"+cert.CID, 135, 154, 28, 28, false, opt, 0, "")
+	pdf.ImageOptions("qr-"+cert.CID, 90, 219, 30, 30, false, opt, 0, "")
+	pdf.SetFont("Helvetica", "", 7)
+	pdf.SetTextColor(105, 101, 95)
+	pdf.SetXY(84, 250.5)
+	pdf.CellFormat(42, 4, "Scan QR to verify", "", 0, "C", false, 0, "")
 
-	// Authorized signatory
-	pdf.SetDrawColor(25, 25, 25)
-	pdf.SetLineWidth(0.4)
-	pdf.Line(205, 172, 272, 172)
-	pdf.SetFont("Times", "B", 11)
-	pdf.SetXY(205, 173)
-	pdf.CellFormat(67, 5, "Director of Programmes", "", 1, "C", false, 0, "")
-	pdf.SetFont("Helvetica", "", 8)
-	pdf.SetTextColor(90, 90, 90)
-	pdf.SetXY(205, 178)
-	pdf.CellFormat(67, 4, "TyloSolution Authorized Signatory", "", 1, "C", false, 0, "")
+	// Right Column: Serial Number + dotted rule + Date of Certification
+	pdf.SetFont("Helvetica", "B", 9.8)
+	pdf.SetTextColor(32, 31, 29)
+	pdf.SetXY(128, 236)
+	pdf.CellFormat(62, 5.5, "Serial Number "+cert.CID, "", 1, "C", false, 0, "")
+	drawDottedLine(pdf, 130, 243, 188, 243)
+	pdf.SetFont("Helvetica", "", 9)
+	pdf.SetTextColor(78, 75, 70)
+	pdf.SetXY(128, 245.5)
+	pdf.CellFormat(62, 5, "Date of Certification "+cert.IssuedAt.In(ist).Format("02/01/2006"), "", 1, "C", false, 0, "")
+
+	// Subtle verification URL caption at bottom
+	pdf.SetFont("Helvetica", "", 7.2)
+	pdf.SetTextColor(125, 121, 114)
+	pdf.SetXY(18, 270)
+	pdf.CellFormat(174, 4, "Verify authenticity: "+cert.VerificationURL, "", 0, "C", false, 0, "")
 
 	var out bytes.Buffer
 	if err := pdf.Output(&out); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+func drawDottedLine(pdf *fpdf.Fpdf, x1, y1, x2, y2 float64) {
+	pdf.SetDrawColor(178, 174, 165)
+	pdf.SetLineWidth(0.35)
+	pdf.SetDashPattern([]float64{0.5, 1.2}, 0)
+	pdf.Line(x1, y1, x2, y2)
+	pdf.SetDashPattern([]float64{}, 0)
+}
+
+func drawCertCornerFiligree(pdf *fpdf.Fpdf, cx, cy, sx, sy float64) {
+	pdf.SetDrawColor(168, 164, 155)
+	pdf.SetFillColor(168, 164, 155)
+	pdf.SetLineWidth(0.45)
+
+	// Corner scroll loops along horizontal & vertical frame arms
+	pdf.CurveBezierCubic(cx, cy, cx+sx*8, cy+sy*1.5, cx+sx*14, cy+sy*6, cx+sx*19, cy+sy*2, "D")
+	pdf.CurveBezierCubic(cx, cy, cx+sx*1.5, cy+sy*8, cx+sx*6, cy+sy*14, cx+sx*2, cy+sy*19, "D")
+	pdf.CurveBezierCubic(cx+sx*2, cy+sy*2, cx+sx*8, cy+sy*5, cx+sx*5, cy+sy*8, cx+sx*11, cy+sy*11, "D")
+
+	// Small decorative botanical buds at scroll tips
+	pdf.Circle(cx+sx*11.5, cy+sy*11.5, 0.75, "F")
+	pdf.Circle(cx+sx*17.5, cy+sy*3.5, 0.55, "F")
+	pdf.Circle(cx+sx*3.5, cy+sy*17.5, 0.55, "F")
+
+	// Fine secondary leaf arcs
+	pdf.SetLineWidth(0.35)
+	pdf.CurveBezierCubic(cx+sx*5, cy+sy*2, cx+sx*10, cy+sy*1, cx+sx*13, cy+sy*4, cx+sx*16, cy+sy*1, "D")
+	pdf.CurveBezierCubic(cx+sx*2, cy+sy*5, cx+sx*1, cy+sy*10, cx+sx*4, cy+sy*13, cx+sx*1, cy+sy*16, "D")
+}
+
+func drawCertCenterCrest(pdf *fpdf.Fpdf, cx, cy, sy float64) {
+	pdf.SetDrawColor(168, 164, 155)
+	pdf.SetFillColor(168, 164, 155)
+	pdf.SetLineWidth(0.4)
+	pdf.CurveBezierCubic(cx-9, cy, cx-5, cy+sy*3, cx-2, cy-sy*2, cx, cy+sy*1.5, "D")
+	pdf.CurveBezierCubic(cx+9, cy, cx+5, cy+sy*3, cx+2, cy-sy*2, cx, cy+sy*1.5, "D")
+	pdf.Circle(cx, cy, 0.8, "F")
 }

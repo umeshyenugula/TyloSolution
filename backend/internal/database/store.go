@@ -41,6 +41,7 @@ type Store interface {
 	GetStudentProfile(ctx context.Context, userID string) (*domain.StudentProfile, error)
 	UpdateStudentProfile(ctx context.Context, p domain.StudentProfile) error
 	ListStudents(ctx context.Context, search, trackID string) ([]StudentSummary, error)
+	ListStudentsPaged(ctx context.Context, search, trackID string, limit, offset int) ([]StudentSummary, int, error)
 	GetEvaluatorProfile(ctx context.Context, userID string) (*domain.EvaluatorProfile, error)
 	ListEvaluators(ctx context.Context) ([]EvaluatorSummary, error)
 	GetAdminProfile(ctx context.Context, userID string) (*domain.AdminProfile, error)
@@ -57,6 +58,7 @@ type Store interface {
 	CreatePasswordResetToken(ctx context.Context, tok domain.OneTimeToken) error
 	ConsumePasswordResetToken(ctx context.Context, tokenHash string) (*domain.OneTimeToken, error)
 	GetInvitationByTokenHash(ctx context.Context, tokenHash string) (*domain.OneTimeToken, error)
+	ReplaceAccountInvitation(ctx context.Context, inv domain.OneTimeToken) error
 	MarkInvitationAccepted(ctx context.Context, id string) error
 
 	// Internships & Evaluators
@@ -98,6 +100,7 @@ type Store interface {
 	GetSubmissionByID(ctx context.Context, id string) (*domain.AssignmentSubmission, error)
 	ListStudentSubmissions(ctx context.Context, studentID, assignmentID string) ([]domain.AssignmentSubmission, error)
 	ListTrackSubmissions(ctx context.Context, trackID string) ([]domain.AssignmentSubmission, error)
+	ListSubmissionsPaged(ctx context.Context, trackID string, limit, offset int) ([]domain.AssignmentSubmission, int, error)
 	SaveEvaluation(ctx context.Context, eval domain.AssignmentEvaluation, hist domain.EvaluationHistory) (*domain.AssignmentEvaluation, error)
 	GetOfficialEvaluation(ctx context.Context, assignmentID, studentID string) (*domain.AssignmentEvaluation, error)
 	GetEvaluationByID(ctx context.Context, id string) (*domain.AssignmentEvaluation, error)
@@ -113,11 +116,17 @@ type Store interface {
 	GetPaymentTransactionByOrderID(ctx context.Context, orderID string) (*domain.PaymentTransaction, error)
 	ListStudentPayments(ctx context.Context, studentID string) ([]PaymentDetail, error)
 	ListAllPayments(ctx context.Context) ([]PaymentDetail, error)
+	ListAllPaymentsPaged(ctx context.Context, limit, offset int) ([]PaymentDetail, int, error)
 	RecordWebhookEventIfNew(ctx context.Context, eventID, eventType, rzpOrderID, rzpPaymentID string, payload map[string]any, sigValid bool) (isNew bool, err error)
 	CreateRefundRequest(ctx context.Context, req domain.RefundRequest) (*domain.RefundRequest, error)
 	GetRefundRequestByID(ctx context.Context, id string) (*domain.RefundRequest, error)
 	ListRefundRequests(ctx context.Context, studentID string) ([]domain.RefundRequest, error)
 	UpdateRefundRequestStatus(ctx context.Context, id, status, reviewedBy, reviewReason string, tx *domain.RefundTransaction) (*domain.RefundRequest, error)
+	CreatePaymentComplaint(ctx context.Context, c domain.PaymentComplaint) (*domain.PaymentComplaint, error)
+	GetPaymentComplaintByID(ctx context.Context, id string) (*domain.PaymentComplaint, error)
+	ListPaymentComplaints(ctx context.Context, studentID, status string) ([]domain.PaymentComplaint, error)
+	ListPaymentComplaintsPaged(ctx context.Context, studentID, status string, limit, offset int) ([]domain.PaymentComplaint, int, error)
+	UpdatePaymentComplaint(ctx context.Context, id, status, adminNotes, resolutionSummary, handledBy string) (*domain.PaymentComplaint, error)
 
 	// Certificates & Config
 	GetCertificateConfig(ctx context.Context, trackID *string) (*domain.CertificateConfig, error)
@@ -142,6 +151,7 @@ type Store interface {
 
 	AppendAuditLog(ctx context.Context, entry domain.AuditLog) error
 	ListAuditLogs(ctx context.Context, limit int) ([]domain.AuditLog, error)
+	ListAuditLogsPaged(ctx context.Context, limit, offset int) ([]domain.AuditLog, int, error)
 
 	ListCMSContents(ctx context.Context) ([]domain.CMSContent, error)
 	UpsertCMSContent(ctx context.Context, cms domain.CMSContent, actorID string) (*domain.CMSContent, error)
@@ -176,10 +186,16 @@ type EvaluatorTrackView struct {
 }
 
 type PaymentDetail struct {
-	Order       domain.PaymentOrder        `json:"order"`
-	Transaction *domain.PaymentTransaction `json:"transaction,omitempty"`
-	TrackTitle  string                     `json:"track_title"`
-	StudentName string                     `json:"student_name"`
+	Order             domain.PaymentOrder        `json:"order"`
+	Transaction       *domain.PaymentTransaction `json:"transaction,omitempty"`
+	RefundRequest     *domain.RefundRequest      `json:"refund_request,omitempty"`
+	RefundTransaction *domain.RefundTransaction  `json:"refund_transaction,omitempty"`
+	ComplaintsCount   int                        `json:"complaints_count"`
+	TrackTitle        string                     `json:"track_title"`
+	TrackDomain       string                     `json:"track_domain,omitempty"`
+	StudentName       string                     `json:"student_name"`
+	StudentEmail      string                     `json:"student_email,omitempty"`
+	ApplicationStatus string                     `json:"application_status,omitempty"`
 }
 
 type FileMeta struct {
@@ -206,4 +222,17 @@ type AdminAnalytics struct {
 	PendingEvaluations   int     `json:"pending_evaluations"`
 	CertificatesIssued   int     `json:"certificates_issued"`
 	CertificatesRevoked  int     `json:"certificates_revoked"`
+}
+
+// ClampPage enforces safe default page sizes (10 per page, max 50) and non-negative SQL offsets.
+func ClampPage(limit, offset int) (int, int) {
+	if limit <= 0 {
+		limit = 10
+	} else if limit > 50 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	return limit, offset
 }

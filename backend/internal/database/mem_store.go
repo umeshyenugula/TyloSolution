@@ -43,11 +43,12 @@ type MemStore struct {
 	evaluations       map[string]domain.AssignmentEvaluation
 	evaluationHistory []domain.EvaluationHistory
 
-	paymentOrders  map[string]domain.PaymentOrder
-	paymentTxs     map[string]domain.PaymentTransaction
-	webhookEvents  map[string]bool
-	refundRequests map[string]domain.RefundRequest
-	refundTxs      map[string]domain.RefundTransaction
+	paymentOrders     map[string]domain.PaymentOrder
+	paymentTxs        map[string]domain.PaymentTransaction
+	webhookEvents     map[string]bool
+	refundRequests    map[string]domain.RefundRequest
+	refundTxs         map[string]domain.RefundTransaction
+	paymentComplaints map[string]domain.PaymentComplaint
 
 	certConfigs     map[string]domain.CertificateConfig // key: trackID or "GLOBAL"
 	certificates    map[string]domain.Certificate
@@ -95,6 +96,7 @@ func NewMemStore() *MemStore {
 		webhookEvents:     make(map[string]bool),
 		refundRequests:    make(map[string]domain.RefundRequest),
 		refundTxs:         make(map[string]domain.RefundTransaction),
+		paymentComplaints: make(map[string]domain.PaymentComplaint),
 		certConfigs:       make(map[string]domain.CertificateConfig),
 		certificates:      make(map[string]domain.Certificate),
 		certsByCID:        make(map[string]string),
@@ -361,7 +363,13 @@ func (m *MemStore) UpdateStudentProfile(_ context.Context, p domain.StudentProfi
 	return nil
 }
 
-func (m *MemStore) ListStudents(_ context.Context, search, trackID string) ([]StudentSummary, error) {
+func (m *MemStore) ListStudents(ctx context.Context, search, trackID string) ([]StudentSummary, error) {
+	items, _, err := m.ListStudentsPaged(ctx, search, trackID, 50, 0)
+	return items, err
+}
+
+func (m *MemStore) ListStudentsPaged(_ context.Context, search, trackID string, limit, offset int) ([]StudentSummary, int, error) {
+	limit, offset = ClampPage(limit, offset)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	var out []StudentSummary
@@ -399,7 +407,16 @@ func (m *MemStore) ListStudents(_ context.Context, search, trackID string) ([]St
 		}
 		out = append(out, StudentSummary{User: u, Profile: p, Applications: apps, Certificates: certs})
 	}
-	return out, nil
+	sort.Slice(out, func(i, j int) bool { return out[i].User.CreatedAt.After(out[j].User.CreatedAt) })
+	total := len(out)
+	if offset >= total {
+		return []StudentSummary{}, total, nil
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return out[offset:end], total, nil
 }
 
 func (m *MemStore) GetEvaluatorProfile(_ context.Context, userID string) (*domain.EvaluatorProfile, error) {
@@ -557,6 +574,20 @@ func (m *MemStore) MarkInvitationAccepted(_ context.Context, id string) error {
 			m.invitations[h] = tok
 		}
 	}
+	return nil
+}
+
+func (m *MemStore) ReplaceAccountInvitation(_ context.Context, inv domain.OneTimeToken) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now().UTC()
+	for h, tok := range m.invitations {
+		if tok.UserID == inv.UserID && tok.UsedAt == nil {
+			tok.UsedAt = &now
+			m.invitations[h] = tok
+		}
+	}
+	m.invitations[inv.TokenHash] = inv
 	return nil
 }
 

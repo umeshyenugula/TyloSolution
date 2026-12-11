@@ -227,27 +227,99 @@ export interface PolicyVersion {
   effective_from: string;
 }
 
+export interface RefundRequestItem {
+  id: string;
+  transaction_id: string;
+  order_id: string;
+  student_id: string;
+  requested_amount_paise: number;
+  reason: string;
+  status: string;
+  reviewed_by?: string;
+  review_reason?: string;
+  reviewed_at?: string;
+  created_at: string;
+}
+
+export interface RefundTransactionItem {
+  id: string;
+  refund_request_id: string;
+  transaction_id: string;
+  razorpay_refund_id: string;
+  amount_paise: number;
+  status: string;
+  processed_at: string;
+  created_at: string;
+}
+
+export interface PaymentComplaint {
+  id: string;
+  complaint_ref: string;
+  student_id: string;
+  order_id?: string;
+  transaction_id?: string;
+  category: string;
+  subject: string;
+  description: string;
+  gateway_reference?: string;
+  amount_disputed_paise: number;
+  status: 'OPEN' | 'UNDER_REVIEW' | 'RESOLVED' | 'CLOSED' | 'REJECTED';
+  admin_notes?: string;
+  resolution_summary?: string;
+  handled_by?: string;
+  resolved_at?: string;
+  created_at: string;
+  updated_at: string;
+  student_name?: string;
+  student_email?: string;
+  razorpay_order_id?: string;
+  receipt_number?: string;
+  track_title?: string;
+}
+
 export interface PaymentDetail {
   order: {
     id: string;
     application_id: string;
+    student_id?: string;
     track_id: string;
     razorpay_order_id: string;
     amount_paise: number;
     currency: string;
     status: string;
     receipt_number: string;
+    consent_accepted?: boolean;
+    consent_version?: string;
     created_at: string;
+    updated_at?: string;
   };
   transaction?: {
     id: string;
+    order_id?: string;
+    razorpay_order_id?: string;
     razorpay_payment_id: string;
     amount_paise: number;
+    currency?: string;
     status: string;
+    gateway_method?: string;
     verified_at?: string;
+    created_at?: string;
   };
+  refund_request?: RefundRequestItem;
+  refund_transaction?: RefundTransactionItem;
+  complaints_count?: number;
   track_title: string;
+  track_domain?: string;
   student_name: string;
+  student_email?: string;
+  application_status?: string;
+}
+
+export interface PagedResponse<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
 }
 
 export interface CMSContent {

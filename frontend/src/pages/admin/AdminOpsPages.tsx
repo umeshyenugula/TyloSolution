@@ -1,32 +1,61 @@
 import React, { useEffect, useState } from 'react';
+import { Eye, MessageSquareWarning, X } from 'lucide-react';
 import { apiDownloadUrl, apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import {
-  Certificate, CMSContent, InternshipTrack, PaymentDetail, PolicyVersion,
+  Certificate, CMSContent, InternshipTrack, PagedResponse, PaymentComplaint, PaymentDetail, PolicyVersion,
 } from '../../types';
 import { formatCurrencyINR, formatDateIST, formatDateTimeIST } from '../../utils/format';
-import { EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
+import { EmptyPanel, ErrorBanner, LoadingPanel, PaginationBar, StatusBadge } from '../../components/UI';
+
+const PAGE_LIMIT = 10;
 
 export function AdminStudentsPage() {
   const [students, setStudents] = useState<Array<{ user: { id: string; email: string; account_status: string }; profile: { full_name: string; college: string; degree: string }; applications_count: number; certificates_count: number }>>([]);
+  const [studentsTotal, setStudentsTotal] = useState(0);
+  const [studentOffset, setStudentOffset] = useState(0);
   const [search, setSearch] = useState('');
   const [submissions, setSubmissions] = useState<Array<{ track: string; submission: { id: string; student_name: string; assignment_title: string; version: number }; evaluation?: { id: string; marks_awarded: number; max_marks_snapshot: number; feedback: string } }>>([]);
+  const [submissionsTotal, setSubmissionsTotal] = useState(0);
+  const [submissionOffset, setSubmissionOffset] = useState(0);
 
-  async function load() {
-    const [st, subs] = await Promise.all([
-      apiRequest<typeof students>(`/admin/students?search=${encodeURIComponent(search)}`),
-      apiRequest<typeof submissions>('/admin/submissions'),
-    ]);
-    setStudents(st || []);
-    setSubmissions(subs || []);
+  async function loadStudents(off = studentOffset, q = search) {
+    const d = await apiRequest<PagedResponse<(typeof students)[number]>>(
+      `/admin/students?paged=1&limit=${PAGE_LIMIT}&offset=${off}&search=${encodeURIComponent(q)}`,
+    );
+    setStudents(d?.items || []);
+    setStudentsTotal(d?.total || 0);
   }
-  useEffect(() => { load(); }, []);
+
+  async function loadSubmissions(off = submissionOffset) {
+    const d = await apiRequest<PagedResponse<(typeof submissions)[number]>>(
+      `/admin/submissions?paged=1&limit=${PAGE_LIMIT}&offset=${off}`,
+    );
+    setSubmissions(d?.items || []);
+    setSubmissionsTotal(d?.total || 0);
+  }
+
+  useEffect(() => {
+    loadStudents(studentOffset, search);
+  }, [studentOffset]);
+
+  useEffect(() => {
+    loadSubmissions(submissionOffset);
+  }, [submissionOffset]);
+
+  async function runSearch() {
+    if (studentOffset !== 0) {
+      setStudentOffset(0);
+    } else {
+      await loadStudents(0, search);
+    }
+  }
 
   async function toggleStatus(id: string, current: string) {
     const next = current === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
     const reason = window.prompt(`Reason to set account ${next}:`) || 'Administrative review';
     await apiRequest(`/admin/students/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status: next, reason }) });
-    load();
+    loadStudents(studentOffset, search);
   }
 
   async function overrideEval(evalId: string) {
@@ -38,7 +67,7 @@ export function AdminStudentsPage() {
       method: 'PATCH',
       body: JSON.stringify({ new_marks: Number(newMarks), reason }),
     });
-    load();
+    loadSubmissions(submissionOffset);
   }
 
   return (
@@ -48,7 +77,7 @@ export function AdminStudentsPage() {
           <h1 className="font-heading text-3xl font-bold">Student Management</h1>
           <div className="flex gap-2">
             <input placeholder="Search name, email, college..." className="input-field" value={search} onChange={(e) => setSearch(e.target.value)} />
-            <button type="button" onClick={load} className="btn-primary text-xs uppercase">Search</button>
+            <button type="button" onClick={runSearch} className="btn-primary text-xs uppercase">Search</button>
           </div>
         </div>
         <div className="card-sharp overflow-x-auto">
@@ -68,6 +97,9 @@ export function AdminStudentsPage() {
               ))}
             </tbody>
           </table>
+          <div className="px-4 pb-3">
+            <PaginationBar total={studentsTotal} limit={PAGE_LIMIT} offset={studentOffset} onOffsetChange={setStudentOffset} />
+          </div>
         </div>
       </div>
 
@@ -87,6 +119,7 @@ export function AdminStudentsPage() {
                 )}
               </div>
             ))}
+            <PaginationBar total={submissionsTotal} limit={PAGE_LIMIT} offset={submissionOffset} onOffsetChange={setSubmissionOffset} />
           </div>
         )}
       </div>
@@ -96,33 +129,423 @@ export function AdminStudentsPage() {
 
 export function AdminPaymentsPage() {
   const [payments, setPayments] = useState<PaymentDetail[]>([]);
+  const [paymentsTotal, setPaymentsTotal] = useState(0);
+  const [payOffset, setPayOffset] = useState(0);
+  const [complaints, setComplaints] = useState<PaymentComplaint[]>([]);
+  const [complaintsTotal, setComplaintsTotal] = useState(0);
+  const [cmpOffset, setCmpOffset] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<'ledger' | 'complaints'>('ledger');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [complaintFilter, setComplaintFilter] = useState('ALL');
+  const [selectedDetail, setSelectedDetail] = useState<PaymentDetail | null>(null);
+  const [editingComplaint, setEditingComplaint] = useState<PaymentComplaint | null>(null);
+  const [complaintUpdate, setComplaintUpdate] = useState({ status: 'UNDER_REVIEW', admin_notes: '', resolution_summary: '' });
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+
+  async function load(pOff = payOffset, cOff = cmpOffset, cStatus = complaintFilter) {
+    try {
+      const statusParam = cStatus === 'ALL' ? '' : `&status=${encodeURIComponent(cStatus)}`;
+      const [payPage, cmpPage] = await Promise.all([
+        apiRequest<PagedResponse<PaymentDetail>>(`/admin/payments?paged=1&limit=${PAGE_LIMIT}&offset=${pOff}`),
+        apiRequest<PagedResponse<PaymentComplaint>>(`/admin/payment-complaints?paged=1&limit=${PAGE_LIMIT}&offset=${cOff}${statusParam}`),
+      ]);
+      setPayments(payPage?.items || []);
+      setPaymentsTotal(payPage?.total || 0);
+      setComplaints(cmpPage?.items || []);
+      setComplaintsTotal(cmpPage?.total || 0);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Failed to load payment records');
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    apiRequest<PaymentDetail[]>('/admin/payments').then((d) => setPayments(d || [])).finally(() => setLoading(false));
-  }, []);
+    load(payOffset, cmpOffset, complaintFilter);
+  }, [payOffset, cmpOffset, complaintFilter]);
+
+  function startEditComplaint(c: PaymentComplaint) {
+    setErr('');
+    setMsg('');
+    setEditingComplaint(c);
+    setComplaintUpdate({
+      status: c.status,
+      admin_notes: c.admin_notes || '',
+      resolution_summary: c.resolution_summary || '',
+    });
+  }
+
+  async function saveComplaintUpdate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingComplaint) return;
+    setErr('');
+    setMsg('');
+    try {
+      await apiRequest(`/admin/payment-complaints/${editingComplaint.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(complaintUpdate),
+      });
+      setMsg(`Updated complaint ${editingComplaint.complaint_ref} to ${complaintUpdate.status}.`);
+      setEditingComplaint(null);
+      await load();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Failed to update complaint');
+    }
+  }
+
   if (loading) return <LoadingPanel />;
+
+  const capturedRevenue = payments
+    .filter((p) => p.order.status === 'CAPTURED')
+    .reduce((sum, p) => sum + (p.order.amount_paise || 0), 0);
+  const pendingOrFailed = payments.filter((p) => ['CREATED', 'PENDING', 'FAILED', 'DISPUTED'].includes(p.order.status)).length;
+  const openComplaints = complaints.filter((c) => ['OPEN', 'UNDER_REVIEW'].includes(c.status)).length;
+
+  const q = search.trim().toLowerCase();
+  const filteredPayments = payments.filter((p) => {
+    if (statusFilter !== 'ALL' && p.order.status !== statusFilter) return false;
+    if (!q) return true;
+    return [
+      p.student_name,
+      p.student_email,
+      p.track_title,
+      p.order.razorpay_order_id,
+      p.order.receipt_number,
+      p.transaction?.razorpay_payment_id,
+    ].some((v) => (v || '').toLowerCase().includes(q));
+  });
+
+  const filteredComplaints = complaints.filter((c) => (
+    complaintFilter === 'ALL' ? true : c.status === complaintFilter
+  ));
+
   return (
     <div className="space-y-6">
-      <h1 className="font-heading text-3xl font-bold">Payment Monitoring</h1>
-      {payments.length === 0 ? <EmptyPanel title="No payment orders recorded" /> : (
-        <div className="card-sharp overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-charcoal/15 bg-neutral-bg text-xs uppercase dark:border-charcoal-border dark:bg-charcoal">
-              <tr><th className="p-3">Student</th><th className="p-3">Track</th><th className="p-3">Order ID</th><th className="p-3">Payment ID</th><th className="p-3">Amount</th><th className="p-3">Status</th></tr>
-            </thead>
-            <tbody className="divide-y divide-charcoal/10 dark:divide-charcoal-border">
-              {payments.map((p) => (
-                <tr key={p.order.id}>
-                  <td className="p-3">{p.student_name}</td>
-                  <td className="p-3 text-xs">{p.track_title}</td>
-                  <td className="p-3 font-mono text-xs">{p.order.razorpay_order_id}</td>
-                  <td className="p-3 font-mono text-xs">{p.transaction?.razorpay_payment_id || '—'}</td>
-                  <td className="p-3 font-semibold">{formatCurrencyINR(p.order.amount_paise, p.order.currency)}</td>
-                  <td className="p-3"><StatusBadge status={p.order.status} /></td>
-                </tr>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="font-heading text-3xl font-bold">Payment Management</h1>
+          <p className="mt-1 text-sm text-charcoal/70 dark:text-white/70">
+            Monitor full gateway payment details, inspect linked refund/application state, and resolve student payment complaints.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setTab('ledger')}
+            className={tab === 'ledger' ? 'btn-primary text-xs uppercase' : 'btn-secondary text-xs uppercase'}
+          >
+            Payments Ledger ({payments.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('complaints')}
+            className={tab === 'complaints' ? 'btn-primary text-xs uppercase' : 'btn-secondary text-xs uppercase'}
+          >
+            <MessageSquareWarning className="h-3.5 w-3.5" /> Complaints ({openComplaints} Open)
+          </button>
+        </div>
+      </div>
+
+      {msg && (
+        <div className="border border-emerald-700/40 bg-emerald-700/10 p-3 text-sm text-emerald-800 dark:text-emerald-300">
+          {msg}
+        </div>
+      )}
+      <ErrorBanner message={err} />
+
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="card-sharp p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-charcoal/60 dark:text-white/60">Captured Revenue</p>
+          <p className="mt-1 font-heading text-2xl font-bold text-maroon dark:text-gold">{formatCurrencyINR(capturedRevenue)}</p>
+        </div>
+        <div className="card-sharp p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-charcoal/60 dark:text-white/60">Total Orders</p>
+          <p className="mt-1 font-heading text-2xl font-bold">{payments.length}</p>
+        </div>
+        <div className="card-sharp p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-charcoal/60 dark:text-white/60">Pending / Failed</p>
+          <p className="mt-1 font-heading text-2xl font-bold">{pendingOrFailed}</p>
+        </div>
+        <div className="card-sharp p-4">
+          <p className="text-xs font-bold uppercase tracking-wider text-charcoal/60 dark:text-white/60">Open Complaints</p>
+          <p className="mt-1 font-heading text-2xl font-bold">{openComplaints}</p>
+        </div>
+      </div>
+
+      {selectedDetail && (
+        <div className="card-sharp border-2 border-maroon/40 p-6 space-y-5">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-charcoal/10 pb-4 dark:border-charcoal-border">
+            <div>
+              <p className="font-mono text-xs uppercase tracking-wider text-maroon dark:text-gold">Detailed Payment Record</p>
+              <h2 className="font-heading text-2xl font-bold">{selectedDetail.student_name || 'Student'} — {selectedDetail.track_title}</h2>
+              <p className="text-xs text-charcoal/70 dark:text-white/70">
+                {selectedDetail.student_email || '—'} • Receipt <span className="font-mono font-semibold">{selectedDetail.order.receipt_number}</span>
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <StatusBadge status={selectedDetail.order.status} />
+              <button type="button" onClick={() => setSelectedDetail(null)} className="btn-secondary px-2.5 py-1 text-xs">
+                <X className="h-4 w-4" /> Close
+              </button>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-sm">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Amount & Currency</p>
+              <p className="mt-0.5 font-semibold text-base">{formatCurrencyINR(selectedDetail.order.amount_paise, selectedDetail.order.currency)} ({selectedDetail.order.currency})</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Razorpay Order ID</p>
+              <p className="mt-0.5 font-mono text-xs break-all">{selectedDetail.order.razorpay_order_id}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Razorpay Payment ID</p>
+              <p className="mt-0.5 font-mono text-xs break-all">{selectedDetail.transaction?.razorpay_payment_id || '—'}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Gateway Method</p>
+              <p className="mt-0.5 text-xs uppercase">{selectedDetail.transaction?.gateway_method ? selectedDetail.transaction.gateway_method.replace(/_/g, ' ') : 'Awaiting payment'}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Created At (IST)</p>
+              <p className="mt-0.5 text-xs">{formatDateTimeIST(selectedDetail.order.created_at)}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Verified At (IST)</p>
+              <p className="mt-0.5 text-xs">{selectedDetail.transaction?.verified_at ? formatDateTimeIST(selectedDetail.transaction.verified_at) : 'Not verified'}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Application Status</p>
+              <div className="mt-1">{selectedDetail.application_status ? <StatusBadge status={selectedDetail.application_status} /> : <span className="text-xs">—</span>}</div>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Checkout Consent</p>
+              <p className="mt-0.5 text-xs">{selectedDetail.order.consent_accepted ? `Accepted (${selectedDetail.order.consent_version || 'v1.0'})` : 'Not recorded'}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-charcoal/55 dark:text-white/55">Complaints Linked</p>
+              <p className="mt-0.5 text-xs font-semibold">{selectedDetail.complaints_count || 0}</p>
+            </div>
+          </div>
+
+          {selectedDetail.refund_request && (
+            <div className="border border-charcoal/15 bg-neutral-bg/60 p-4 dark:border-charcoal-border dark:bg-charcoal/40 space-y-1">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wider">Refund Details</p>
+                <StatusBadge status={selectedDetail.refund_request.status} />
+              </div>
+              <p className="text-xs">Requested {formatCurrencyINR(selectedDetail.refund_request.requested_amount_paise)} — Reason: {selectedDetail.refund_request.reason}</p>
+              {selectedDetail.refund_transaction && (
+                <p className="font-mono text-xs">Razorpay Refund ID: {selectedDetail.refund_transaction.razorpay_refund_id} • {formatDateTimeIST(selectedDetail.refund_transaction.processed_at)}</p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'ledger' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-3">
+            <input
+              placeholder="Search student, email, order ID, payment ID, receipt #, track..."
+              className="input-field max-w-md"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            <select className="input-field w-48" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <option value="ALL">All Statuses</option>
+              <option value="CAPTURED">CAPTURED</option>
+              <option value="CREATED">CREATED</option>
+              <option value="PENDING">PENDING</option>
+              <option value="FAILED">FAILED</option>
+              <option value="REFUNDED">REFUNDED</option>
+              <option value="DISPUTED">DISPUTED</option>
+            </select>
+          </div>
+
+          {filteredPayments.length === 0 ? <EmptyPanel title="No matching payment orders" /> : (
+            <div className="card-sharp overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-charcoal/15 bg-neutral-bg text-xs uppercase dark:border-charcoal-border dark:bg-charcoal">
+                  <tr>
+                    <th className="p-3">Student</th>
+                    <th className="p-3">Track & Receipt</th>
+                    <th className="p-3">Order / Payment ID</th>
+                    <th className="p-3">Amount</th>
+                    <th className="p-3">Created / Verified (IST)</th>
+                    <th className="p-3">Status</th>
+                    <th className="p-3">Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-charcoal/10 dark:divide-charcoal-border">
+                  {filteredPayments.map((p) => (
+                    <tr key={p.order.id}>
+                      <td className="p-3">
+                        <p className="font-medium">{p.student_name || '—'}</p>
+                        <p className="text-xs text-charcoal/65 dark:text-white/65">{p.student_email || '—'}</p>
+                      </td>
+                      <td className="p-3">
+                        <p className="text-xs font-medium">{p.track_title}</p>
+                        <p className="font-mono text-[11px] text-charcoal/65 dark:text-white/65">{p.order.receipt_number}</p>
+                      </td>
+                      <td className="p-3 font-mono text-xs">
+                        <p>{p.order.razorpay_order_id}</p>
+                        <p className="text-[11px] text-charcoal/65 dark:text-white/65">{p.transaction?.razorpay_payment_id || '—'}</p>
+                      </td>
+                      <td className="p-3 font-semibold">{formatCurrencyINR(p.order.amount_paise, p.order.currency)}</td>
+                      <td className="p-3 text-xs">
+                        <p>{formatDateTimeIST(p.transaction?.verified_at || p.order.created_at)}</p>
+                        {p.transaction?.gateway_method && (
+                          <p className="text-[11px] uppercase text-charcoal/60 dark:text-white/60">{p.transaction.gateway_method.replace(/_/g, ' ')}</p>
+                        )}
+                      </td>
+                      <td className="p-3 space-y-1">
+                        <div><StatusBadge status={p.order.status} /></div>
+                        {p.refund_request && (
+                          <p className="font-mono text-[10px] uppercase text-charcoal/70 dark:text-white/70">Refund: {p.refund_request.status}</p>
+                        )}
+                        {(p.complaints_count || 0) > 0 && (
+                          <p className="font-mono text-[10px] uppercase text-maroon dark:text-gold">{p.complaints_count} Complaint(s)</p>
+                        )}
+                      </td>
+                      <td className="p-3">
+                        <button type="button" onClick={() => setSelectedDetail(p)} className="btn-secondary px-2.5 py-1 text-xs">
+                          <Eye className="h-3.5 w-3.5" /> Inspect
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="px-4 pb-3">
+                <PaginationBar total={paymentsTotal} limit={PAGE_LIMIT} offset={payOffset} onOffsetChange={setPayOffset} />
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {['ALL', 'OPEN', 'UNDER_REVIEW', 'RESOLVED', 'REJECTED', 'CLOSED'].map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => { setCmpOffset(0); setComplaintFilter(st); }}
+                className={complaintFilter === st ? 'btn-primary px-3 py-1.5 text-xs uppercase' : 'btn-secondary px-3 py-1.5 text-xs uppercase'}
+              >
+                {st.replace(/_/g, ' ')}
+              </button>
+            ))}
+          </div>
+
+          {editingComplaint && (
+            <form onSubmit={saveComplaintUpdate} className="card-sharp border-l-4 border-l-maroon p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="font-mono text-xs text-maroon dark:text-gold">{editingComplaint.complaint_ref}</p>
+                  <h2 className="font-heading text-xl font-bold">Review & Resolve Complaint</h2>
+                </div>
+                <button type="button" onClick={() => setEditingComplaint(null)} className="text-charcoal/60">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider mb-1">Complaint Status</label>
+                  <select
+                    className="input-field"
+                    value={complaintUpdate.status}
+                    onChange={(e) => setComplaintUpdate({ ...complaintUpdate, status: e.target.value })}
+                  >
+                    <option value="OPEN">OPEN</option>
+                    <option value="UNDER_REVIEW">UNDER REVIEW</option>
+                    <option value="RESOLVED">RESOLVED</option>
+                    <option value="REJECTED">REJECTED</option>
+                    <option value="CLOSED">CLOSED</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider mb-1">Internal Admin Notes</label>
+                  <input
+                    placeholder="Internal reconciliation note (not emailed)"
+                    className="input-field"
+                    value={complaintUpdate.admin_notes}
+                    onChange={(e) => setComplaintUpdate({ ...complaintUpdate, admin_notes: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider mb-1">
+                  Resolution Summary (Visible to student & sent via email)
+                </label>
+                <textarea
+                  rows={3}
+                  required={complaintUpdate.status === 'RESOLVED' || complaintUpdate.status === 'REJECTED'}
+                  placeholder="Provide clear resolution findings, gateway settlement status, or next steps..."
+                  className="input-field"
+                  value={complaintUpdate.resolution_summary}
+                  onChange={(e) => setComplaintUpdate({ ...complaintUpdate, resolution_summary: e.target.value })}
+                />
+              </div>
+              <div className="flex gap-2">
+                <button type="submit" className="btn-primary text-xs uppercase">Save Complaint Update</button>
+                <button type="button" onClick={() => setEditingComplaint(null)} className="btn-secondary text-xs uppercase">Cancel</button>
+              </div>
+            </form>
+          )}
+
+          {filteredComplaints.length === 0 ? (
+            <EmptyPanel title="No payment complaints in this filter" />
+          ) : (
+            <div className="space-y-3">
+              {filteredComplaints.map((c) => (
+                <div key={c.id} className="card-sharp p-5 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-maroon dark:text-gold">{c.complaint_ref}</span>
+                        <StatusBadge status={c.status} />
+                        <span className="rounded bg-neutral-bg px-2 py-0.5 font-mono text-[10px] uppercase dark:bg-white/10">
+                          {c.category.replace(/_/g, ' ')}
+                        </span>
+                      </div>
+                      <h3 className="mt-1 font-heading text-lg font-bold">{c.subject}</h3>
+                      <p className="text-xs text-charcoal/70 dark:text-white/70">
+                        Student: <span className="font-semibold">{c.student_name || '—'}</span> ({c.student_email || '—'})
+                      </p>
+                    </div>
+                    <div className="flex flex-col items-end gap-2">
+                      <button type="button" onClick={() => startEditComplaint(c)} className="btn-secondary px-3 py-1.5 text-xs uppercase">
+                        Update / Resolve
+                      </button>
+                      <span className="font-mono text-[11px] text-charcoal/60 dark:text-white/60">
+                        Raised {formatDateTimeIST(c.created_at)}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-sm text-charcoal/85 dark:text-white/85 whitespace-pre-wrap">{c.description}</p>
+                  <div className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-xs text-charcoal/65 dark:text-white/65">
+                    {c.track_title && <span>Track: {c.track_title}</span>}
+                    {c.receipt_number && <span>Receipt: {c.receipt_number}</span>}
+                    {c.razorpay_order_id && <span>Order: {c.razorpay_order_id}</span>}
+                    {c.gateway_reference && <span>UTR/Ref: {c.gateway_reference}</span>}
+                    {c.amount_disputed_paise > 0 && <span>Amount: {formatCurrencyINR(c.amount_disputed_paise)}</span>}
+                  </div>
+                  {(c.resolution_summary || c.admin_notes) && (
+                    <div className="border-t border-charcoal/10 pt-2 text-xs space-y-1 dark:border-charcoal-border">
+                      {c.admin_notes && <p><span className="font-bold">Internal Notes:</span> {c.admin_notes}</p>}
+                      {c.resolution_summary && <p><span className="font-bold text-maroon dark:text-gold">Resolution Sent:</span> {c.resolution_summary}</p>}
+                    </div>
+                  )}
+                </div>
               ))}
-            </tbody>
-          </table>
+              <PaginationBar total={complaintsTotal} limit={PAGE_LIMIT} offset={cmpOffset} onOffsetChange={setCmpOffset} />
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -184,7 +607,7 @@ export function AdminCertificatesPage() {
   async function load() {
     const [cs, st, tr, c] = await Promise.all([
       apiRequest<Certificate[]>('/admin/certificates'),
-      apiRequest<typeof students>('/admin/students'),
+      apiRequest<typeof students>('/admin/students?limit=50'),
       apiRequest<InternshipTrack[]>('/admin/internships'),
       apiRequest<typeof cfg>('/admin/certificates/config'),
     ]);
@@ -401,12 +824,30 @@ export function AdminPoliciesPage() {
 
 export function AdminAuditLogsPage() {
   const [logs, setLogs] = useState<Array<{ id: string; actor_role: string; action: string; entity_type: string; entity_id: string; reason: string; created_at: string }>>([]);
+  const [total, setTotal] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const [loading, setLoading] = useState(true);
+
   useEffect(() => {
-    apiRequest<typeof logs>('/admin/audit-logs?limit=100').then((d) => setLogs(d || []));
-  }, []);
+    setLoading(true);
+    apiRequest<PagedResponse<(typeof logs)[number]>>(`/admin/audit-logs?paged=1&limit=${PAGE_LIMIT}&offset=${offset}`)
+      .then((d) => {
+        setLogs(d?.items || []);
+        setTotal(d?.total || 0);
+      })
+      .finally(() => setLoading(false));
+  }, [offset]);
+
+  if (loading && logs.length === 0) return <LoadingPanel />;
+
   return (
     <div className="space-y-6">
-      <h1 className="font-heading text-3xl font-bold">Immutable Audit Logs</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="font-heading text-3xl font-bold">Immutable Audit Logs</h1>
+        <span className="font-mono text-xs text-charcoal/65 dark:text-white/65">
+          10 records / query (SQL OFFSET {offset})
+        </span>
+      </div>
       <div className="card-sharp overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-charcoal/15 bg-neutral-bg uppercase dark:border-charcoal-border dark:bg-charcoal">
@@ -424,6 +865,9 @@ export function AdminAuditLogsPage() {
             ))}
           </tbody>
         </table>
+        <div className="px-4 pb-3">
+          <PaginationBar total={total} limit={PAGE_LIMIT} offset={offset} onOffsetChange={setOffset} />
+        </div>
       </div>
     </div>
   );

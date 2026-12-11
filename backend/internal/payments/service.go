@@ -474,6 +474,211 @@ func (s *Service) GenerateReceiptPDF(ord *domain.PaymentOrder, tx *domain.Paymen
 	return buf.Bytes(), nil
 }
 
+type RaiseComplaintInput struct {
+	OrderID             string `json:"order_id,omitempty"`
+	TransactionID       string `json:"transaction_id,omitempty"`
+	Category            string `json:"category"`
+	Subject             string `json:"subject"`
+	Description         string `json:"description"`
+	GatewayReference    string `json:"gateway_reference,omitempty"`
+	AmountDisputedPaise int64  `json:"amount_disputed_paise,omitempty"`
+}
+
+type UpdateComplaintInput struct {
+	Status            string `json:"status"`
+	AdminNotes        string `json:"admin_notes"`
+	ResolutionSummary string `json:"resolution_summary"`
+}
+
+func isValidComplaintCategory(cat string) bool {
+	switch cat {
+	case "PAYMENT_DEBITED_NOT_UPDATED",
+		"DUPLICATE_CHARGE",
+		"REFUND_NOT_RECEIVED",
+		"RECEIPT_DISCREPANCY",
+		"CHECKOUT_FAILURE",
+		"FEE_OR_EXEMPTION_ISSUE",
+		"OTHER":
+		return true
+	default:
+		return false
+	}
+}
+
+func isValidComplaintStatus(st string) bool {
+	switch st {
+	case "OPEN", "UNDER_REVIEW", "RESOLVED", "CLOSED", "REJECTED":
+		return true
+	default:
+		return false
+	}
+}
+
+// RaiseComplaint allows a student to raise a payment/billing complaint in any scenario
+// (either linked to an existing order/transaction or as a general payment query).
+func (s *Service) RaiseComplaint(ctx context.Context, studentID string, in RaiseComplaintInput, ip, reqID string) (*domain.PaymentComplaint, error) {
+	cat := strings.ToUpper(strings.TrimSpace(in.Category))
+	if !isValidComplaintCategory(cat) {
+		return nil, errors.New("invalid complaint category")
+	}
+	subj := strings.TrimSpace(in.Subject)
+	if len(subj) < 3 || len(subj) > 200 {
+		return nil, errors.New("complaint subject must be between 3 and 200 characters")
+	}
+	desc := strings.TrimSpace(in.Description)
+	if len(desc) < 5 || len(desc) > 4000 {
+		return nil, errors.New("complaint description must be between 5 and 4000 characters")
+	}
+	if in.AmountDisputedPaise < 0 {
+		return nil, errors.New("disputed amount cannot be negative")
+	}
+
+	var orderPtr *string
+	var txPtr *string
+	disputedPaise := in.AmountDisputedPaise
+
+	if oid := strings.TrimSpace(in.OrderID); oid != "" {
+		ord, err := s.store.GetPaymentOrderByID(ctx, oid)
+		if err != nil {
+			return nil, errors.New("referenced payment order not found")
+		}
+		if ord.StudentID != studentID {
+			return nil, errors.New("forbidden: payment order does not belong to student")
+		}
+		orderPtr = &ord.ID
+		if disputedPaise == 0 {
+			disputedPaise = ord.AmountPaise
+		}
+		if tx, err := s.store.GetPaymentTransactionByOrderID(ctx, ord.ID); err == nil {
+			txPtr = &tx.ID
+		}
+	}
+
+	if tid := strings.TrimSpace(in.TransactionID); tid != "" {
+		ptx, err := s.store.GetPaymentTransactionByID(ctx, tid)
+		if err != nil {
+			return nil, errors.New("referenced payment transaction not found")
+		}
+		if ptx.StudentID != studentID {
+			return nil, errors.New("forbidden: payment transaction does not belong to student")
+		}
+		if orderPtr != nil && *orderPtr != ptx.OrderID {
+			return nil, errors.New("transaction does not match specified order")
+		}
+		txPtr = &ptx.ID
+		if orderPtr == nil {
+			orderPtr = &ptx.OrderID
+		}
+		if disputedPaise == 0 {
+			disputedPaise = ptx.AmountPaise
+		}
+	}
+
+	var rnd [3]byte
+	_, _ = rand.Read(rnd[:])
+	ref := fmt.Sprintf("CMP-%d-%s", time.Now().UTC().Year(), strings.ToUpper(hex.EncodeToString(rnd[:])))
+	now := time.Now().UTC()
+
+	c := domain.PaymentComplaint{
+		ID:                  uuid.NewString(),
+		ComplaintRef:        ref,
+		StudentID:           studentID,
+		OrderID:             orderPtr,
+		TransactionID:       txPtr,
+		Category:            cat,
+		Subject:             subj,
+		Description:         desc,
+		GatewayReference:    strings.TrimSpace(in.GatewayReference),
+		AmountDisputedPaise: disputedPaise,
+		Status:              "OPEN",
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	created, err := s.store.CreatePaymentComplaint(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	s.audit.Record(ctx, studentID, string(domain.RoleStudent), "PAYMENT_COMPLAINT_RAISED", "PAYMENT_COMPLAINT", created.ID, nil, map[string]any{
+		"complaint_ref": created.ComplaintRef,
+		"category":      created.Category,
+		"order_id":      created.OrderID,
+	}, created.Subject, ip, reqID)
+
+	payURL := strings.TrimRight(s.cfg.AppURL, "/") + "/student/dashboard/payments"
+	s.notifyStudent(ctx, studentID, "TyloSolution Payment Complaint Registered — "+created.ComplaintRef, email.Template{
+		Category: "Payment Support",
+		Heading:  "Payment Complaint Logged",
+		Greeting: "Hello,",
+		Intro:    "Your payment complaint has been logged with the TyloSolution Finance & Operations desk. Our team will verify the gateway records and update your ticket.",
+		Details: [][2]string{
+			{"Complaint Reference", created.ComplaintRef},
+			{"Category", strings.ReplaceAll(created.Category, "_", " ")},
+			{"Subject", created.Subject},
+			{"Gateway / UTR Ref", func() string {
+				if created.GatewayReference != "" {
+					return created.GatewayReference
+				}
+				return created.RazorpayOrderID
+			}()},
+			{"Status", created.Status},
+		},
+		ActionLabel: "Track Complaint Status",
+		ActionURL:   payURL,
+		Note:        "Keep your Complaint Reference for future correspondence with TyloSolution support.",
+	})
+	return created, nil
+}
+
+// ResolveComplaint allows administrators to inspect, update, resolve, or close a payment complaint.
+func (s *Service) ResolveComplaint(ctx context.Context, adminID, complaintID string, in UpdateComplaintInput, ip, reqID string) (*domain.PaymentComplaint, error) {
+	st := strings.ToUpper(strings.TrimSpace(in.Status))
+	if !isValidComplaintStatus(st) {
+		return nil, errors.New("invalid complaint status")
+	}
+	existing, err := s.store.GetPaymentComplaintByID(ctx, complaintID)
+	if err != nil {
+		return nil, err
+	}
+	notes := strings.TrimSpace(in.AdminNotes)
+	summary := strings.TrimSpace(in.ResolutionSummary)
+	if (st == "RESOLVED" || st == "REJECTED") && summary == "" {
+		return nil, errors.New("resolution summary is required when resolving or rejecting a complaint")
+	}
+
+	updated, err := s.store.UpdatePaymentComplaint(ctx, complaintID, st, notes, summary, adminID)
+	if err != nil {
+		return nil, err
+	}
+	s.audit.Record(ctx, adminID, string(domain.RoleAdmin), "PAYMENT_COMPLAINT_UPDATED", "PAYMENT_COMPLAINT", updated.ID,
+		map[string]any{"status": existing.Status},
+		map[string]any{"status": updated.Status, "complaint_ref": updated.ComplaintRef},
+		summary, ip, reqID)
+
+	if st != "OPEN" {
+		payURL := strings.TrimRight(s.cfg.AppURL, "/") + "/student/dashboard/payments"
+		s.notifyStudent(ctx, updated.StudentID, "TyloSolution Payment Complaint Update — "+updated.ComplaintRef, email.Template{
+			Category: "Payment Support Update",
+			Heading:  "Complaint Status: " + strings.ReplaceAll(updated.Status, "_", " "),
+			Greeting: "Hello,",
+			Intro:    "An administrator has reviewed your payment complaint and updated its status.",
+			Details: [][2]string{
+				{"Complaint Reference", updated.ComplaintRef},
+				{"Subject", updated.Subject},
+				{"Updated Status", updated.Status},
+				{"Resolution Summary", func() string {
+					if updated.ResolutionSummary != "" {
+						return updated.ResolutionSummary
+					}
+					return updated.AdminNotes
+				}()},
+			},
+			ActionLabel: "View Payment History",
+			ActionURL:   payURL,
+		})
+	}
+	return updated, nil
+}
+
 func (s *Service) effectiveKeySecret() string {
 	if s.cfg.RazorpayKeySecret != "" {
 		return s.cfg.RazorpayKeySecret

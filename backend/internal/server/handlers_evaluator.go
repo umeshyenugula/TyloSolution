@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -248,6 +249,21 @@ func (a *App) createModuleForTrack(w http.ResponseWriter, r *http.Request, actor
 	if in.EstimatedMinutes <= 0 {
 		in.EstimatedMinutes = 60
 	}
+	if in.LearningObjectives == nil {
+		in.LearningObjectives = []string{}
+	}
+	if in.PrerequisiteModuleID != nil {
+		trimmed := strings.TrimSpace(*in.PrerequisiteModuleID)
+		if trimmed == "" {
+			in.PrerequisiteModuleID = nil
+		} else {
+			if _, parseErr := uuid.Parse(trimmed); parseErr != nil {
+				httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid prerequisite module ID")
+				return
+			}
+			in.PrerequisiteModuleID = &trimmed
+		}
+	}
 	now := time.Now().UTC()
 	mod := domain.CourseModule{
 		ID:                   uuid.NewString(),
@@ -266,6 +282,7 @@ func (a *App) createModuleForTrack(w http.ResponseWriter, r *http.Request, actor
 	}
 	created, err := a.Store.CreateModule(r.Context(), mod, in.Resources)
 	if err != nil {
+		slog.Default().Error("create_module_failed", "track_id", trackID, "error", err.Error())
 		httpx.Error(w, http.StatusInternalServerError, "CREATE_FAILED", "Could not create module")
 		return
 	}
@@ -301,6 +318,8 @@ func (a *App) updateModuleRecord(w http.ResponseWriter, r *http.Request, actorID
 	}
 	if in.LearningObjectives != nil {
 		existing.LearningObjectives = in.LearningObjectives
+	} else if existing.LearningObjectives == nil {
+		existing.LearningObjectives = []string{}
 	}
 	if in.EstimatedMinutes > 0 {
 		existing.EstimatedMinutes = in.EstimatedMinutes
@@ -312,13 +331,26 @@ func (a *App) updateModuleRecord(w http.ResponseWriter, r *http.Request, actorID
 		existing.IsRequired = *in.IsRequired
 	}
 	if in.PrerequisiteModuleID != nil {
-		existing.PrerequisiteModuleID = in.PrerequisiteModuleID
+		trimmed := strings.TrimSpace(*in.PrerequisiteModuleID)
+		if trimmed == "" {
+			existing.PrerequisiteModuleID = nil
+		} else if trimmed == existing.ID {
+			httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "A module cannot depend on itself as a prerequisite")
+			return
+		} else {
+			if _, parseErr := uuid.Parse(trimmed); parseErr != nil {
+				httpx.Error(w, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid prerequisite module ID")
+				return
+			}
+			existing.PrerequisiteModuleID = &trimmed
+		}
 	}
 	if in.IsArchived != nil {
 		existing.IsArchived = *in.IsArchived
 	}
 	updated, err := a.Store.UpdateModule(r.Context(), *existing, in.Resources, actorID, in.ChangeSummary)
 	if err != nil {
+		slog.Default().Error("update_module_failed", "module_id", existing.ID, "error", err.Error())
 		httpx.Error(w, http.StatusInternalServerError, "UPDATE_FAILED", "Could not update module")
 		return
 	}

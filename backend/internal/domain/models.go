@@ -603,3 +603,30 @@ type ScoreSummary struct {
 	CertificateEligible       bool             `json:"certificate_eligible"`
 	IneligibilityReasons      []string         `json:"ineligibility_reasons"`
 }
+
+type PaymentComplaint struct {
+	ID                  string     `json:"id"`
+	ComplaintRef        string     `json:"complaint_ref"`
+	StudentID           string     `json:"student_id"`
+	OrderID             *string    `json:"order_id,omitempty"`
+	TransactionID       *string    `json:"transaction_id,omitempty"`
+	Category            string     `json:"category"`
+	Subject             string     `json:"subject"`
+	Description         string     `json:"description"`
+	GatewayReference    string     `json:"gateway_reference,omitempty"`
+	AmountDisputedPaise int64      `json:"amount_disputed_paise"`
+	Status              string     `json:"status"`
+	AdminNotes          string     `json:"admin_notes,omitempty"`
+	ResolutionSummary   string     `json:"resolution_summary,omitempty"`
+	HandledBy           string     `json:"handled_by,omitempty"`
+	ResolvedAt          *time.Time `json:"resolved_at,omitempty"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
+
+	// Hydrated presentation fields
+	StudentName     string `json:"student_name,omitempty"`
+	StudentEmail    string `json:"student_email,omitempty"`
+	RazorpayOrderID string `json:"razorpay_order_id,omitempty"`
+	ReceiptNumber   string `json:"receipt_number,omitempty"`
+	TrackTitle      string `json:"track_title,omitempty"`
+}

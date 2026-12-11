@@ -1,8 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 
 /**
- * Architectural vertical hairline overlay spanning the warm stone canvas,
- * mirroring brikken.co's 5-column Swiss studio structural guides.
+ * Subtle warm parchment architectural hairlines inspired by Vestris & Ouro Labs.
  */
 export function ArchitecturalGrid() {
   return (
@@ -10,18 +9,17 @@ export function ArchitecturalGrid() {
       className="pointer-events-none fixed inset-0 z-0 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8"
       aria-hidden="true"
     >
-      <div className="grid h-full w-full grid-cols-2 sm:grid-cols-4 lg:grid-cols-5 border-x border-black/[0.05] dark:border-white/[0.05]">
-        <div className="border-r border-black/[0.05] dark:border-white/[0.05]" />
-        <div className="hidden sm:block border-r border-black/[0.05] dark:border-white/[0.05]" />
-        <div className="hidden sm:block border-r border-black/[0.05] dark:border-white/[0.05]" />
-        <div className="hidden lg:block border-r border-black/[0.05] dark:border-white/[0.05]" />
+      <div className="grid h-full w-full grid-cols-2 sm:grid-cols-4 border-x border-[#2B2927]/[0.045] dark:border-white/[0.045]">
+        <div className="border-r border-[#2B2927]/[0.045] dark:border-white/[0.045]" />
+        <div className="hidden sm:block border-r border-[#2B2927]/[0.045] dark:border-white/[0.045]" />
+        <div className="hidden sm:block border-r border-[#2B2927]/[0.045] dark:border-white/[0.045]" />
       </div>
     </div>
   );
 }
 
 /**
- * Scroll-triggered smooth reveal block matching brikken.co's eased upward rise.
+ * Smooth scroll-triggered reveal wrapper matching Vestris's calm vertical settle.
  */
 export function RevealSection({
   children,
@@ -48,7 +46,7 @@ export function RevealSection({
           observer.disconnect();
         }
       },
-      { threshold: 0.08, rootMargin: '0px 0px -32px 0px' }
+      { threshold: 0.08, rootMargin: '0px 0px -24px 0px' }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -66,18 +64,19 @@ export function RevealSection({
 }
 
 /**
- * Progressive scroll-scrubbed word illumination where editorial copy transitions
- * from muted ink to crisp full ink as the element traverses the viewport.
+ * Vestris-style scroll-scrubbed editorial word illumination (faded slate/moss ink -> crisp full ink).
  */
 export function ScrollScrubText({
   text,
   className = '',
+  lightOnDark = false,
 }: {
   text: string;
   className?: string;
+  lightOnDark?: boolean;
 }) {
   const ref = useRef<HTMLParagraphElement | null>(null);
-  const [progress, setProgress] = useState(0.35);
+  const [progress, setProgress] = useState(0.42);
 
   useEffect(() => {
     const el = ref.current;
@@ -86,9 +85,8 @@ export function ScrollScrubText({
     const update = () => {
       const rect = el.getBoundingClientRect();
       const vh = window.innerHeight || 800;
-      // Start illuminating as it enters lower 88%, complete near upper 32%
-      const raw = (vh * 0.88 - rect.top) / (vh * 0.56);
-      setProgress(Math.max(0.18, Math.min(1, raw)));
+      const raw = (vh * 0.9 - rect.top) / (vh * 0.56);
+      setProgress(Math.max(0.22, Math.min(1, raw)));
     };
 
     update();
@@ -106,13 +104,18 @@ export function ScrollScrubText({
     <p ref={ref} className={className}>
       {words.map((word, idx) => {
         const threshold = idx / Math.max(1, words.length - 1);
-        const lit = progress >= threshold * 0.92;
+        const lit = progress >= threshold * 0.9;
+        const litCls = lightOnDark
+          ? 'text-[#FCFBF4]'
+          : 'text-[#2B2927] dark:text-[#F2EFE5]';
+        const dimCls = lightOnDark
+          ? 'text-[#FCFBF4]/35'
+          : 'text-[#2B2927]/25 dark:text-white/25';
+
         return (
           <span
             key={`${idx}-${word}`}
-            className={`inline-block transition-colors duration-300 ${
-              lit ? 'text-black dark:text-white' : 'text-black/25 dark:text-white/25'
-            }`}
+            className={`inline-block transition-colors duration-300 ${lit ? litCls : dimCls}`}
           >
             {word}
             {idx < words.length - 1 ? '\u00A0' : ''}

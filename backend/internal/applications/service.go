@@ -237,63 +237,168 @@ func (s *Service) Reject(ctx context.Context, adminID, appID, reason, ip, reqID 
 	return updated, nil
 }
 
+// RenderOfferLetterPDF generates a clean, classic A4 Portrait Offer Letter with understated editorial letterhead,
+// structured cohort schedule, concise governance clauses, and formal signatory confirmation.
 func RenderOfferLetterPDF(offerRef, studentName string, track *domain.InternshipTrack, issuedAt time.Time) ([]byte, error) {
 	if issuedAt.IsZero() {
 		issuedAt = time.Now().UTC()
 	}
 	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf.SetAutoPageBreak(false, 0)
 	pdf.AddPage()
 
-	pdf.SetFillColor(118, 43, 66)
-	pdf.Rect(0, 0, 210, 34, "F")
-	pdf.SetTextColor(255, 255, 255)
-	pdf.SetFont("Times", "B", 20)
-	pdf.SetXY(16, 10)
-	pdf.Cell(180, 10, "TYLOSOLUTION")
-	pdf.SetFont("Helvetica", "", 9)
-	pdf.SetTextColor(198, 164, 106)
-	pdf.SetXY(16, 20)
-	pdf.Cell(180, 6, "OFFICIAL INTERNSHIP OFFER LETTER")
+	// Subtle archival ivory paper canvas (matches Certificate stationery without heavy color fill)
+	pdf.SetFillColor(251, 250, 247)
+	pdf.Rect(0, 0, 210, 297, "F")
+
+	// Minimal single hairline frame
+	pdf.SetDrawColor(198, 195, 187)
+	pdf.SetLineWidth(0.3)
+	pdf.Rect(11, 11, 188, 275, "D")
+
+	// Classic Letterhead Header
+	pdf.SetDrawColor(54, 52, 49)
+	pdf.SetLineWidth(0.45)
+	pdf.CurveBezierCubic(17, 26, 20, 18, 24, 19, 23, 27, "D")
+	pdf.CurveBezierCubic(17, 21, 20, 22, 23, 23, 26, 21, "D")
+	pdf.Circle(21, 21.8, 0.6, "F")
+
+	pdf.SetTextColor(28, 27, 25)
+	pdf.SetFont("Times", "", 19)
+	pdf.SetXY(29, 17.5)
+	pdf.CellFormat(90, 8, "TyloSolution", "", 0, "L", false, 0, "")
+	pdf.SetFont("Helvetica", "", 8)
+	pdf.SetTextColor(96, 93, 87)
+	pdf.SetXY(29, 25.5)
+	pdf.CellFormat(100, 4.5, "Office of Admissions & Academic Programmes", "", 0, "L", false, 0, "")
+
+	pdf.SetFont("Helvetica", "", 8)
+	pdf.SetTextColor(96, 93, 87)
+	pdf.SetXY(126, 18)
+	pdf.MultiCell(67, 4.2, "Bengaluru, Karnataka, India\nadmissions@tylosolution.org\nOfficial Cohort Admission Letter", "", "R", false)
+
+	pdf.SetDrawColor(178, 174, 165)
+	pdf.SetLineWidth(0.35)
+	pdf.Line(17, 34, 193, 34)
 
 	ist := time.FixedZone("IST", 5*3600+1800)
-	pdf.SetTextColor(25, 25, 25)
-	pdf.SetFont("Helvetica", "B", 10)
-	pdf.SetXY(16, 44)
-	pdf.Cell(100, 6, "Offer Reference: "+offerRef)
-	pdf.SetXY(130, 44)
-	pdf.Cell(64, 6, "Issue Date: "+issuedAt.In(ist).Format("02 Jan 2006"))
 
-	pdf.SetFont("Helvetica", "", 11)
-	pdf.SetXY(16, 58)
-	pdf.MultiCell(178, 6, fmt.Sprintf("Dear %s,\n\nWe are pleased to offer you admission to the TyloSolution structured industry internship programme:", studentName), "", "L", false)
-
-	pdf.SetFillColor(247, 246, 245)
-	pdf.SetDrawColor(198, 164, 106)
-	pdf.Rect(16, 82, 178, 42, "DF")
-
-	pdf.SetFont("Helvetica", "B", 10)
-	pdf.SetXY(22, 87)
-	pdf.Cell(165, 7, "Internship Track: "+track.Title+" ("+track.Domain+")")
-	pdf.SetFont("Helvetica", "", 10)
-	pdf.SetXY(22, 95)
-	pdf.Cell(165, 7, "Duration: "+track.DurationLabel)
-	pdf.SetXY(22, 103)
-	pdf.Cell(165, 7, fmt.Sprintf("Schedule: %s to %s", track.StartDate.In(ist).Format("02 Jan 2006"), track.EndDate.In(ist).Format("02 Jan 2006")))
-	pdf.SetXY(22, 111)
-	pdf.Cell(165, 7, "Certification Basis: Achievement-tiered (Diamond, Gold, Silver, Bronze) upon module & assignment completion")
-
-	pdf.SetXY(16, 136)
-	pdf.SetFont("Helvetica", "", 10.5)
-	pdf.MultiCell(178, 6, "Terms of Internship:\n1. You are expected to complete all mandatory learning modules and submit original assignment work.\n2. Evaluations are conducted by assigned programme evaluators and governed by TyloSolution academic integrity standards.\n3. Upon meeting all eligibility requirements, your verifiable Certificate ID (CID) and QR-enabled credential will be issued.", "", "L", false)
-
-	pdf.SetDrawColor(25, 25, 25)
-	pdf.Line(16, 205, 80, 205)
-	pdf.SetFont("Times", "B", 11)
-	pdf.SetXY(16, 208)
-	pdf.Cell(80, 6, "Authorized Signatory")
+	// Date & Reference Row
+	pdf.SetTextColor(68, 66, 62)
 	pdf.SetFont("Helvetica", "", 9)
-	pdf.SetXY(16, 214)
-	pdf.Cell(80, 5, "TyloSolution Admissions & Programmes")
+	pdf.SetXY(17, 39)
+	pdf.CellFormat(88, 5, "Date: "+issuedAt.In(ist).Format("02 January 2006"), "", 0, "L", false, 0, "")
+	pdf.SetFont("Helvetica", "B", 9)
+	pdf.SetXY(105, 39)
+	pdf.CellFormat(88, 5, "Offer Reference: "+offerRef, "", 1, "R", false, 0, "")
+
+	// Classic Letter Title
+	pdf.SetTextColor(28, 27, 25)
+	pdf.SetFont("Times", "", 21)
+	pdf.SetXY(17, 49)
+	pdf.CellFormat(176, 9, "Internship Offer Letter", "", 1, "C", false, 0, "")
+
+	pdf.SetDrawColor(186, 182, 174)
+	pdf.SetDashPattern([]float64{0.5, 1.2}, 0)
+	pdf.Line(64, 60, 146, 60)
+	pdf.SetDashPattern([]float64{}, 0)
+
+	// Salutation & Opening Paragraph
+	pdf.SetTextColor(36, 34, 31)
+	pdf.SetFont("Helvetica", "B", 10.5)
+	pdf.SetXY(17, 66)
+	pdf.CellFormat(176, 5.5, fmt.Sprintf("Dear %s,", studentName), "", 1, "L", false, 0, "")
+
+	pdf.SetFont("Helvetica", "", 10)
+	pdf.SetTextColor(54, 52, 49)
+	pdf.SetXY(17, 73.5)
+	pdf.MultiCell(176, 5.2, fmt.Sprintf("Following review of your academic background and eligibility verification, TyloSolution is pleased to formally extend this offer of admission to our structured internship cohort in %s. Your cohort schedule and assessment details are summarized below.", track.Title), "", "L", false)
+
+	// Clean Monochrome Cohort Summary Table
+	rows := [][2]string{
+		{"Candidate Name", studentName},
+		{"Internship Track", track.Title},
+		{"Practice Domain", track.Domain},
+		{"Cohort Duration", fmt.Sprintf("%s (%d Weeks)", track.DurationLabel, track.DurationWeeks)},
+		{"Programme Schedule", fmt.Sprintf("%s to %s", track.StartDate.In(ist).Format("02 Jan 2006"), track.EndDate.In(ist).Format("02 Jan 2006"))},
+		{"Delivery & Mode", "Structured Remote Learning · Mandatory Modules & Evaluated Deliverables"},
+		{"Assessment Policy", "Rubric-based Officer Grading (Diamond, Gold, Silver, Bronze merit tiers)"},
+	}
+
+	y := 95.0
+	for idx, row := range rows {
+		if idx%2 == 0 {
+			pdf.SetFillColor(246, 244, 239)
+		} else {
+			pdf.SetFillColor(253, 252, 250)
+		}
+		pdf.SetDrawColor(210, 206, 198)
+		pdf.SetLineWidth(0.25)
+		pdf.Rect(17, y, 176, 7.5, "DF")
+		pdf.Line(68, y, 68, y+7.5)
+
+		pdf.SetFont("Helvetica", "B", 8.5)
+		pdf.SetTextColor(88, 85, 79)
+		pdf.SetXY(20, y+1.6)
+		pdf.CellFormat(46, 4.5, row[0], "", 0, "L", false, 0, "")
+
+		pdf.SetFont("Helvetica", "", 9)
+		pdf.SetTextColor(28, 27, 25)
+		pdf.SetXY(71, y+1.6)
+		pdf.CellFormat(119, 4.5, row[1], "", 0, "L", false, 0, "")
+		y += 7.5
+	}
+
+	// Terms of Internship
+	pdf.SetFont("Times", "B", 11.5)
+	pdf.SetTextColor(28, 27, 25)
+	pdf.SetXY(17, y+7)
+	pdf.CellFormat(176, 6, "Terms of Internship & Programme Governance", "", 1, "L", false, 0, "")
+
+	pdf.SetFont("Helvetica", "", 9.2)
+	pdf.SetTextColor(54, 52, 49)
+	termsText := strings.Join([]string{
+		"1. Curriculum & Prerequisite Progression: Access learning modules in sequence, complete required technical readings, and record server-verified module completion prior to unlocking restricted capstone milestones.",
+		"2. Original Work & Academic Integrity: All assignment submissions, design documents, and code repositories must represent your original work. Track evaluators grade submissions against published rubrics and may request formal resubmissions.",
+		"3. Merit Classification: Official scores aggregate across evaluated deliverables into four merit tiers — Diamond (90%–100%), Gold (80%–89.99%), Silver (65%–79.99%), and Bronze (40%–64.99%).",
+		"4. Credential Verification & Revocation: Upon satisfying all completion and minimum score requirements, TyloSolution issues a unique, QR-linked Certificate ID (CID) publicly verifiable without login. Credentials may be revoked for verified misconduct.",
+		"5. Privacy & Compliance: Participation is governed by TyloSolution's Terms of Service, Privacy Policy, and Refund Policy consented to during admission.",
+	}, "\n\n")
+	pdf.SetXY(17, y+14.5)
+	pdf.MultiCell(176, 4.6, termsText, "", "L", false)
+
+	// Clean Classic Footer (Stylized Signature Left · Offer Status Right)
+	pdf.SetDrawColor(36, 34, 31)
+	pdf.SetLineWidth(0.5)
+	pdf.CurveBezierCubic(20, 251, 25, 239, 28, 253, 32, 244, "D")
+	pdf.CurveBezierCubic(32, 244, 35, 253, 40, 242, 45, 250, "D")
+	pdf.CurveBezierCubic(45, 250, 49, 247, 53, 250, 58, 248, "D")
+
+	pdf.SetFont("Helvetica", "B", 9.8)
+	pdf.SetTextColor(28, 27, 25)
+	pdf.SetXY(17, 254.5)
+	pdf.CellFormat(62, 5, "Director of Admissions", "", 1, "L", false, 0, "")
+	pdf.SetDrawColor(186, 182, 174)
+	pdf.SetDashPattern([]float64{0.5, 1.2}, 0)
+	pdf.Line(17, 260.5, 79, 260.5)
+	pdf.SetDashPattern([]float64{}, 0)
+	pdf.SetFont("Helvetica", "", 8.5)
+	pdf.SetTextColor(88, 85, 79)
+	pdf.SetXY(17, 262.5)
+	pdf.CellFormat(70, 4.5, "TyloSolution Academic Board", "", 1, "L", false, 0, "")
+
+	pdf.SetFont("Helvetica", "B", 9.2)
+	pdf.SetTextColor(28, 27, 25)
+	pdf.SetXY(126, 254.5)
+	pdf.CellFormat(67, 5, "Reference "+offerRef, "", 1, "R", false, 0, "")
+	pdf.SetDrawColor(186, 182, 174)
+	pdf.SetDashPattern([]float64{0.5, 1.2}, 0)
+	pdf.Line(128, 260.5, 193, 260.5)
+	pdf.SetDashPattern([]float64{}, 0)
+	pdf.SetFont("Helvetica", "", 8.5)
+	pdf.SetTextColor(88, 85, 79)
+	pdf.SetXY(126, 262.5)
+	pdf.CellFormat(67, 4.5, "Status: Admission Confirmed", "", 1, "R", false, 0, "")
 
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {

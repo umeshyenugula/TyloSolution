@@ -303,24 +303,38 @@ export function VerifyEmailPage() {
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
   const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    await apiRequest('/auth/forgot-password', {
-      method: 'POST',
-      body: JSON.stringify({ email }),
-    });
-    setMsg('If an account exists for that email, password reset instructions have been sent.');
+    setErr('');
+    setMsg('');
+    setLoading(true);
+    try {
+      await apiRequest('/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email }),
+      });
+      setMsg('If an account exists for that email, password reset instructions have been sent.');
+    } catch (error) {
+      setErr(error instanceof Error ? error.message : 'Unable to process password reset request');
+    } finally {
+      setLoading(false);
+    }
   }
 
   return (
     <div className="mx-auto max-w-md px-4 py-16">
       <div className="card-sharp border-t-4 border-t-maroon p-8 space-y-4">
         <h1 className="font-heading text-2xl font-bold">Password Recovery</h1>
+        {err && <ErrorBanner message={err} />}
         {msg && <p className="text-sm text-emerald-700 dark:text-emerald-300">{msg}</p>}
         <form onSubmit={submit} className="space-y-4">
           <input required type="email" placeholder="Registered email" className="input-field" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <button type="submit" className="btn-primary w-full text-xs uppercase">Send Reset Link</button>
+          <button type="submit" disabled={loading} className="btn-primary w-full text-xs uppercase">
+            {loading ? 'Sending...' : 'Send Reset Link'}
+          </button>
         </form>
       </div>
     </div>

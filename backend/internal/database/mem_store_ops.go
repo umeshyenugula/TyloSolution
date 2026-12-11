@@ -360,6 +360,32 @@ func (m *MemStore) ListTrackSubmissions(_ context.Context, trackID string) ([]do
 	return out, nil
 }
 
+func (m *MemStore) ListSubmissionsPaged(_ context.Context, trackID string, limit, offset int) ([]domain.AssignmentSubmission, int, error) {
+	limit, offset = ClampPage(limit, offset)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []domain.AssignmentSubmission
+	for _, s := range m.submissions {
+		if !s.IsLatest {
+			continue
+		}
+		if trackID != "" && s.TrackID != trackID {
+			continue
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].SubmittedAt.After(out[j].SubmittedAt) })
+	total := len(out)
+	if offset >= total {
+		return []domain.AssignmentSubmission{}, total, nil
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return out[offset:end], total, nil
+}
+
 func (m *MemStore) SaveEvaluation(_ context.Context, eval domain.AssignmentEvaluation, hist domain.EvaluationHistory) (*domain.AssignmentEvaluation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -505,6 +531,22 @@ func (m *MemStore) ListAllPayments(_ context.Context) ([]PaymentDetail, error) {
 	return m.listPaymentsFiltered(""), nil
 }
 
+func (m *MemStore) ListAllPaymentsPaged(_ context.Context, limit, offset int) ([]PaymentDetail, int, error) {
+	limit, offset = ClampPage(limit, offset)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	all := m.listPaymentsFiltered("")
+	total := len(all)
+	if offset >= total {
+		return []PaymentDetail{}, total, nil
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return all[offset:end], total, nil
+}
+
 func (m *MemStore) listPaymentsFiltered(studentID string) []PaymentDetail {
 	var out []PaymentDetail
 	for _, o := range m.paymentOrders {
@@ -514,15 +556,44 @@ func (m *MemStore) listPaymentsFiltered(studentID string) []PaymentDetail {
 		pd := PaymentDetail{Order: o}
 		if tr, ok := m.tracks[o.TrackID]; ok {
 			pd.TrackTitle = tr.Title
+			pd.TrackDomain = tr.Domain
 		}
 		if sp, ok := m.studentProfiles[o.StudentID]; ok {
 			pd.StudentName = sp.FullName
+		}
+		if u, ok := m.users[o.StudentID]; ok {
+			pd.StudentEmail = u.Email
+		}
+		if app, ok := m.applications[o.ApplicationID]; ok {
+			pd.ApplicationStatus = string(app.Status)
 		}
 		for _, t := range m.paymentTxs {
 			if t.OrderID == o.ID {
 				txCopy := t
 				pd.Transaction = &txCopy
 				break
+			}
+		}
+		var latestRR *domain.RefundRequest
+		for _, rr := range m.refundRequests {
+			if rr.OrderID == o.ID && (latestRR == nil || rr.CreatedAt.After(latestRR.CreatedAt)) {
+				rrCopy := rr
+				latestRR = &rrCopy
+			}
+		}
+		if latestRR != nil {
+			pd.RefundRequest = latestRR
+			for _, rt := range m.refundTxs {
+				if rt.RefundRequestID == latestRR.ID {
+					rtCopy := rt
+					pd.RefundTransaction = &rtCopy
+					break
+				}
+			}
+		}
+		for _, pc := range m.paymentComplaints {
+			if pc.OrderID != nil && *pc.OrderID == o.ID {
+				pd.ComplaintsCount++
 			}
 		}
 		out = append(out, pd)
@@ -588,6 +659,98 @@ func (m *MemStore) UpdateRefundRequestStatus(_ context.Context, id, status, revi
 		m.refundTxs[tx.ID] = *tx
 	}
 	return &r, nil
+}
+
+func (m *MemStore) hydrateComplaint(c *domain.PaymentComplaint) {
+	if sp, ok := m.studentProfiles[c.StudentID]; ok {
+		c.StudentName = sp.FullName
+	}
+	if u, ok := m.users[c.StudentID]; ok {
+		c.StudentEmail = u.Email
+	}
+	if c.OrderID != nil {
+		if o, ok := m.paymentOrders[*c.OrderID]; ok {
+			c.RazorpayOrderID = o.RazorpayOrderID
+			c.ReceiptNumber = o.ReceiptNumber
+			if tr, ok := m.tracks[o.TrackID]; ok {
+				c.TrackTitle = tr.Title
+			}
+		}
+	}
+}
+
+func (m *MemStore) CreatePaymentComplaint(_ context.Context, c domain.PaymentComplaint) (*domain.PaymentComplaint, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.hydrateComplaint(&c)
+	m.paymentComplaints[c.ID] = c
+	return &c, nil
+}
+
+func (m *MemStore) GetPaymentComplaintByID(_ context.Context, id string) (*domain.PaymentComplaint, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	c, ok := m.paymentComplaints[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	m.hydrateComplaint(&c)
+	return &c, nil
+}
+
+func (m *MemStore) ListPaymentComplaints(_ context.Context, studentID, status string) ([]domain.PaymentComplaint, error) {
+	items, _, err := m.ListPaymentComplaintsPaged(context.Background(), studentID, status, 50, 0)
+	return items, err
+}
+
+func (m *MemStore) ListPaymentComplaintsPaged(_ context.Context, studentID, status string, limit, offset int) ([]domain.PaymentComplaint, int, error) {
+	limit, offset = ClampPage(limit, offset)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var out []domain.PaymentComplaint
+	for _, c := range m.paymentComplaints {
+		if studentID != "" && c.StudentID != studentID {
+			continue
+		}
+		if status != "" && c.Status != status {
+			continue
+		}
+		m.hydrateComplaint(&c)
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	total := len(out)
+	if offset >= total {
+		return []domain.PaymentComplaint{}, total, nil
+	}
+	end := offset + limit
+	if end > total {
+		end = total
+	}
+	return out[offset:end], total, nil
+}
+
+func (m *MemStore) UpdatePaymentComplaint(_ context.Context, id, status, adminNotes, resolutionSummary, handledBy string) (*domain.PaymentComplaint, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c, ok := m.paymentComplaints[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	now := time.Now().UTC()
+	c.Status = status
+	c.AdminNotes = adminNotes
+	c.ResolutionSummary = resolutionSummary
+	c.HandledBy = handledBy
+	if status == "RESOLVED" || status == "CLOSED" || status == "REJECTED" {
+		c.ResolvedAt = &now
+	} else {
+		c.ResolvedAt = nil
+	}
+	c.UpdatedAt = now
+	m.paymentComplaints[id] = c
+	m.hydrateComplaint(&c)
+	return &c, nil
 }
 
 func (m *MemStore) GetCertificateConfig(_ context.Context, trackID *string) (*domain.CertificateConfig, error) {
@@ -781,18 +944,25 @@ func (m *MemStore) AppendAuditLog(_ context.Context, entry domain.AuditLog) erro
 	return nil
 }
 
-func (m *MemStore) ListAuditLogs(_ context.Context, limit int) ([]domain.AuditLog, error) {
+func (m *MemStore) ListAuditLogs(ctx context.Context, limit int) ([]domain.AuditLog, error) {
+	items, _, err := m.ListAuditLogsPaged(ctx, limit, 0)
+	return items, err
+}
+
+func (m *MemStore) ListAuditLogsPaged(_ context.Context, limit, offset int) ([]domain.AuditLog, int, error) {
+	limit, offset = ClampPage(limit, offset)
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	n := len(m.auditLogs)
-	if limit <= 0 || limit > n {
-		limit = n
+	total := len(m.auditLogs)
+	if offset >= total {
+		return []domain.AuditLog{}, total, nil
 	}
 	out := make([]domain.AuditLog, 0, limit)
-	for i := n - 1; i >= n-limit; i-- {
+	startIdx := total - 1 - offset
+	for i := startIdx; i >= 0 && len(out) < limit; i-- {
 		out = append(out, m.auditLogs[i])
 	}
-	return out, nil
+	return out, total, nil
 }
 
 func (m *MemStore) ListCMSContents(_ context.Context) ([]domain.CMSContent, error) {

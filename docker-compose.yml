@@ -31,7 +31,10 @@ services:
     env_file:
       - .env
     environment:
+      APP_ENV: ${CONTAINER_APP_ENV:-development}
       PORT: "8080"
+      COOKIE_SECURE: ${CONTAINER_COOKIE_SECURE:-false}
+      COOKIE_SAME_SITE: ${CONTAINER_COOKIE_SAME_SITE:-Lax}
       FRONTEND_DIST_DIR: /app/frontend_dist
       STORAGE_LOCAL_ROOT: /app/storage_data
       APP_URL: ${CONTAINER_APP_URL:-http://localhost:8090}

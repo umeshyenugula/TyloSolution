@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -94,25 +95,40 @@ func (s *PgStore) scanPaymentTx(ctx context.Context, where string, args ...any) 
 }
 
 func (s *PgStore) ListStudentPayments(ctx context.Context, studentID string) ([]PaymentDetail, error) {
-	return s.listPaymentsQuery(ctx, " WHERE po.student_id = $1", studentID)
+	list, _, err := s.listPaymentsQuery(ctx, " WHERE po.student_id = $1", 100, 0, studentID)
+	return list, err
 }
 
 func (s *PgStore) ListAllPayments(ctx context.Context) ([]PaymentDetail, error) {
-	return s.listPaymentsQuery(ctx, "")
+	list, _, err := s.ListAllPaymentsPaged(ctx, 50, 0)
+	return list, err
 }
 
-func (s *PgStore) listPaymentsQuery(ctx context.Context, where string, args ...any) ([]PaymentDetail, error) {
-	rows, err := s.pool.Query(ctx, `
+func (s *PgStore) ListAllPaymentsPaged(ctx context.Context, limit, offset int) ([]PaymentDetail, int, error) {
+	limit, offset = ClampPage(limit, offset)
+	return s.listPaymentsQuery(ctx, "", limit, offset)
+}
+
+func (s *PgStore) listPaymentsQuery(ctx context.Context, where string, limit, offset int, args ...any) ([]PaymentDetail, int, error) {
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM payment_orders po`+where, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	idx := len(args) + 1
+	qArgs := append(append([]any{}, args...), limit, offset)
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 		SELECT po.id, po.application_id, po.student_id, po.track_id, po.razorpay_order_id,
 		       po.amount_paise, po.currency, po.status, po.receipt_number, po.consent_accepted,
 		       po.consent_version, po.created_at, po.updated_at,
-		       it.title, COALESCE(sp.full_name,'')
+		       it.title, it.domain, COALESCE(sp.full_name,''), COALESCE(u.email,''), COALESCE(ta.status,'')
 		FROM payment_orders po
 		JOIN internship_tracks it ON it.id = po.track_id
 		LEFT JOIN student_profiles sp ON sp.user_id = po.student_id
-	`+where+" ORDER BY po.created_at DESC LIMIT 300", args...)
+		LEFT JOIN users u ON u.id = po.student_id
+		LEFT JOIN track_applications ta ON ta.id = po.application_id
+	%s ORDER BY po.created_at DESC LIMIT $%d OFFSET $%d`, where, idx, idx+1), qArgs...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var list []PaymentDetail
@@ -121,16 +137,53 @@ func (s *PgStore) listPaymentsQuery(ctx context.Context, where string, args ...a
 		if err := rows.Scan(
 			&pd.Order.ID, &pd.Order.ApplicationID, &pd.Order.StudentID, &pd.Order.TrackID, &pd.Order.RazorpayOrderID,
 			&pd.Order.AmountPaise, &pd.Order.Currency, &pd.Order.Status, &pd.Order.ReceiptNumber, &pd.Order.ConsentAccepted,
-			&pd.Order.ConsentVersion, &pd.Order.CreatedAt, &pd.Order.UpdatedAt, &pd.TrackTitle, &pd.StudentName,
+			&pd.Order.ConsentVersion, &pd.Order.CreatedAt, &pd.Order.UpdatedAt,
+			&pd.TrackTitle, &pd.TrackDomain, &pd.StudentName, &pd.StudentEmail, &pd.ApplicationStatus,
 		); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		if tx, err := s.GetPaymentTransactionByOrderID(ctx, pd.Order.ID); err == nil {
 			pd.Transaction = tx
 		}
+		if rr, err := s.getLatestRefundRequestByOrderID(ctx, pd.Order.ID); err == nil {
+			pd.RefundRequest = rr
+			if rtx, rErr := s.getRefundTransactionByRequestID(ctx, rr.ID); rErr == nil {
+				pd.RefundTransaction = rtx
+			}
+		}
+		var cnt int
+		if cErr := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM payment_complaints WHERE order_id = $1`, pd.Order.ID).Scan(&cnt); cErr == nil {
+			pd.ComplaintsCount = cnt
+		}
 		list = append(list, pd)
 	}
-	return list, rows.Err()
+	return list, total, rows.Err()
+}
+
+func (s *PgStore) getLatestRefundRequestByOrderID(ctx context.Context, orderID string) (*domain.RefundRequest, error) {
+	var r domain.RefundRequest
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, transaction_id, order_id, student_id, requested_amount_paise, reason, status,
+		       COALESCE(reviewed_by::text,''), review_reason, reviewed_at, created_at
+		FROM refund_requests WHERE order_id = $1 ORDER BY created_at DESC LIMIT 1
+	`, orderID).Scan(&r.ID, &r.TransactionID, &r.OrderID, &r.StudentID, &r.RequestedAmountPaise, &r.Reason, &r.Status,
+		&r.ReviewedBy, &r.ReviewReason, &r.ReviewedAt, &r.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &r, err
+}
+
+func (s *PgStore) getRefundTransactionByRequestID(ctx context.Context, reqID string) (*domain.RefundTransaction, error) {
+	var rt domain.RefundTransaction
+	err := s.pool.QueryRow(ctx, `
+		SELECT id, refund_request_id, transaction_id, razorpay_refund_id, amount_paise, status, processed_at, created_at
+		FROM refund_transactions WHERE refund_request_id = $1 ORDER BY created_at DESC LIMIT 1
+	`, reqID).Scan(&rt.ID, &rt.RefundRequestID, &rt.TransactionID, &rt.RazorpayRefundID, &rt.AmountPaise, &rt.Status, &rt.ProcessedAt, &rt.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &rt, err
 }
 
 func (s *PgStore) RecordWebhookEventIfNew(ctx context.Context, eventID, eventType, rzpOrderID, rzpPaymentID string, payload map[string]any, sigValid bool) (bool, error) {
@@ -220,6 +273,104 @@ func (s *PgStore) UpdateRefundRequestStatus(ctx context.Context, id, status, rev
 		return nil, err
 	}
 	return s.GetRefundRequestByID(ctx, id)
+}
+
+func (s *PgStore) CreatePaymentComplaint(ctx context.Context, c domain.PaymentComplaint) (*domain.PaymentComplaint, error) {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO payment_complaints (
+			id, complaint_ref, student_id, order_id, transaction_id, category,
+			subject, description, gateway_reference, amount_disputed_paise,
+			status, admin_notes, resolution_summary, created_at, updated_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+	`, c.ID, c.ComplaintRef, c.StudentID, c.OrderID, c.TransactionID, c.Category,
+		c.Subject, c.Description, c.GatewayReference, c.AmountDisputedPaise,
+		c.Status, c.AdminNotes, c.ResolutionSummary, c.CreatedAt, c.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetPaymentComplaintByID(ctx, c.ID)
+}
+
+func (s *PgStore) GetPaymentComplaintByID(ctx context.Context, id string) (*domain.PaymentComplaint, error) {
+	list, err := s.queryPaymentComplaints(ctx, " WHERE pc.id = $1 LIMIT 1", id)
+	if err != nil {
+		return nil, err
+	}
+	if len(list) == 0 {
+		return nil, ErrNotFound
+	}
+	return &list[0], nil
+}
+
+func (s *PgStore) ListPaymentComplaints(ctx context.Context, studentID, status string) ([]domain.PaymentComplaint, error) {
+	list, _, err := s.ListPaymentComplaintsPaged(ctx, studentID, status, 100, 0)
+	return list, err
+}
+
+func (s *PgStore) ListPaymentComplaintsPaged(ctx context.Context, studentID, status string, limit, offset int) ([]domain.PaymentComplaint, int, error) {
+	limit, offset = ClampPage(limit, offset)
+	where := " WHERE ($1 = '' OR pc.student_id::text = $1) AND ($2 = '' OR pc.status = $2)"
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM payment_complaints pc`+where, studentID, status).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	list, err := s.queryPaymentComplaints(ctx, where+" ORDER BY pc.created_at DESC LIMIT $3 OFFSET $4", studentID, status, limit, offset)
+	return list, total, err
+}
+
+func (s *PgStore) queryPaymentComplaints(ctx context.Context, suffix string, args ...any) ([]domain.PaymentComplaint, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT pc.id, pc.complaint_ref, pc.student_id, pc.order_id::text, pc.transaction_id::text,
+		       pc.category, pc.subject, pc.description, pc.gateway_reference, pc.amount_disputed_paise,
+		       pc.status, pc.admin_notes, pc.resolution_summary, COALESCE(pc.handled_by::text,''),
+		       pc.resolved_at, pc.created_at, pc.updated_at,
+		       COALESCE(sp.full_name,''), COALESCE(u.email,''),
+		       COALESCE(po.razorpay_order_id,''), COALESCE(po.receipt_number,''), COALESCE(it.title,'')
+		FROM payment_complaints pc
+		LEFT JOIN student_profiles sp ON sp.user_id = pc.student_id
+		LEFT JOIN users u ON u.id = pc.student_id
+		LEFT JOIN payment_orders po ON po.id = pc.order_id
+		LEFT JOIN internship_tracks it ON it.id = po.track_id
+	`+suffix, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var list []domain.PaymentComplaint
+	for rows.Next() {
+		var c domain.PaymentComplaint
+		if err := rows.Scan(
+			&c.ID, &c.ComplaintRef, &c.StudentID, &c.OrderID, &c.TransactionID,
+			&c.Category, &c.Subject, &c.Description, &c.GatewayReference, &c.AmountDisputedPaise,
+			&c.Status, &c.AdminNotes, &c.ResolutionSummary, &c.HandledBy,
+			&c.ResolvedAt, &c.CreatedAt, &c.UpdatedAt,
+			&c.StudentName, &c.StudentEmail, &c.RazorpayOrderID, &c.ReceiptNumber, &c.TrackTitle,
+		); err != nil {
+			return nil, err
+		}
+		list = append(list, c)
+	}
+	return list, rows.Err()
+}
+
+func (s *PgStore) UpdatePaymentComplaint(ctx context.Context, id, status, adminNotes, resolutionSummary, handledBy string) (*domain.PaymentComplaint, error) {
+	ct, err := s.pool.Exec(ctx, `
+		UPDATE payment_complaints
+		SET status = $2,
+		    admin_notes = $3,
+		    resolution_summary = $4,
+		    handled_by = NULLIF($5, '')::uuid,
+		    resolved_at = CASE WHEN $2 IN ('RESOLVED','CLOSED','REJECTED') THEN NOW() ELSE NULL END,
+		    updated_at = NOW()
+		WHERE id = $1
+	`, id, status, adminNotes, resolutionSummary, handledBy)
+	if err != nil {
+		return nil, err
+	}
+	if ct.RowsAffected() == 0 {
+		return nil, ErrNotFound
+	}
+	return s.GetPaymentComplaintByID(ctx, id)
 }
 
 func (s *PgStore) GetCertificateConfig(ctx context.Context, trackID *string) (*domain.CertificateConfig, error) {
@@ -577,16 +728,23 @@ func (s *PgStore) AppendAuditLog(ctx context.Context, entry domain.AuditLog) err
 }
 
 func (s *PgStore) ListAuditLogs(ctx context.Context, limit int) ([]domain.AuditLog, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 100
+	list, _, err := s.ListAuditLogsPaged(ctx, limit, 0)
+	return list, err
+}
+
+func (s *PgStore) ListAuditLogsPaged(ctx context.Context, limit, offset int) ([]domain.AuditLog, int, error) {
+	limit, offset = ClampPage(limit, offset)
+	var total int
+	if err := s.pool.QueryRow(ctx, `SELECT COUNT(*) FROM audit_logs`).Scan(&total); err != nil {
+		return nil, 0, err
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, COALESCE(actor_id::text,''), actor_role, action, entity_type, entity_id,
 		       old_values, new_values, reason, ip_address, request_id, created_at
-		FROM audit_logs ORDER BY created_at DESC LIMIT $1
-	`, limit)
+		FROM audit_logs ORDER BY created_at DESC LIMIT $1 OFFSET $2
+	`, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 	var list []domain.AuditLog
@@ -594,13 +752,13 @@ func (s *PgStore) ListAuditLogs(ctx context.Context, limit int) ([]domain.AuditL
 		var a domain.AuditLog
 		var oldRaw, newRaw []byte
 		if err := rows.Scan(&a.ID, &a.ActorID, &a.ActorRole, &a.Action, &a.EntityType, &a.EntityID, &oldRaw, &newRaw, &a.Reason, &a.IPAddress, &a.RequestID, &a.CreatedAt); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		_ = json.Unmarshal(oldRaw, &a.OldValues)
 		_ = json.Unmarshal(newRaw, &a.NewValues)
 		list = append(list, a)
 	}
-	return list, rows.Err()
+	return list, total, rows.Err()
 }
 
 func (s *PgStore) ListCMSContents(ctx context.Context) ([]domain.CMSContent, error) {

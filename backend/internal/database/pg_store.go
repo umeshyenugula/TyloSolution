@@ -240,6 +240,32 @@ func (s *PgStore) UpdateStudentProfile(ctx context.Context, p domain.StudentProf
 }
 
 func (s *PgStore) ListStudents(ctx context.Context, search, trackID string) ([]StudentSummary, error) {
+	list, _, err := s.ListStudentsPaged(ctx, search, trackID, 50, 0)
+	return list, err
+}
+
+func (s *PgStore) ListStudentsPaged(ctx context.Context, search, trackID string, limit, offset int) ([]StudentSummary, int, error) {
+	limit, offset = ClampPage(limit, offset)
+	where := " WHERE u.role = 'STUDENT'"
+	args := []any{}
+	idx := 1
+	if search != "" {
+		where += fmt.Sprintf(" AND (LOWER(sp.full_name) LIKE $%d OR LOWER(u.email) LIKE $%d OR LOWER(sp.college) LIKE $%d)", idx, idx, idx)
+		args = append(args, "%"+strings.ToLower(search)+"%")
+		idx++
+	}
+	if trackID != "" {
+		where += fmt.Sprintf(" AND EXISTS (SELECT 1 FROM track_applications ta2 WHERE ta2.student_id = u.id AND ta2.track_id = $%d)", idx)
+		args = append(args, trackID)
+		idx++
+	}
+
+	var total int
+	countSQL := `SELECT COUNT(*) FROM users u JOIN student_profiles sp ON sp.user_id = u.id` + where
+	if err := s.pool.QueryRow(ctx, countSQL, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
 	query := `
 		SELECT u.id, u.email, u.role, u.account_status, u.email_verified_at, u.created_at, u.updated_at,
 		       sp.full_name, sp.phone, sp.college, sp.degree, sp.department, sp.academic_year,
@@ -248,25 +274,12 @@ func (s *PgStore) ListStudents(ctx context.Context, search, trackID string) ([]S
 		       (SELECT COUNT(*) FROM certificates c WHERE c.student_id = u.id AND c.status = 'VALID')
 		FROM users u
 		JOIN student_profiles sp ON sp.user_id = u.id
-		WHERE u.role = 'STUDENT'
-	`
-	args := []any{}
-	idx := 1
-	if search != "" {
-		query += fmt.Sprintf(" AND (LOWER(sp.full_name) LIKE $%d OR LOWER(u.email) LIKE $%d OR LOWER(sp.college) LIKE $%d)", idx, idx, idx)
-		args = append(args, "%"+strings.ToLower(search)+"%")
-		idx++
-	}
-	if trackID != "" {
-		query += fmt.Sprintf(" AND EXISTS (SELECT 1 FROM track_applications ta2 WHERE ta2.student_id = u.id AND ta2.track_id = $%d)", idx)
-		args = append(args, trackID)
-		idx++
-	}
-	query += " ORDER BY u.created_at DESC LIMIT 200"
+	` + where + fmt.Sprintf(" ORDER BY u.created_at DESC LIMIT $%d OFFSET $%d", idx, idx+1)
+	args = append(args, limit, offset)
 
 	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer rows.Close()
 
@@ -280,12 +293,12 @@ func (s *PgStore) ListStudents(ctx context.Context, search, trackID string) ([]S
 			&item.Applications, &item.Certificates,
 		)
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		item.Profile.UserID = item.User.ID
 		list = append(list, item)
 	}
-	return list, rows.Err()
+	return list, total, rows.Err()
 }
 
 func (s *PgStore) GetEvaluatorProfile(ctx context.Context, userID string) (*domain.EvaluatorProfile, error) {
@@ -455,6 +468,26 @@ func (s *PgStore) MarkInvitationAccepted(ctx context.Context, id string) error {
 	return err
 }
 
+func (s *PgStore) ReplaceAccountInvitation(ctx context.Context, inv domain.OneTimeToken) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	_, err = tx.Exec(ctx, `UPDATE account_invitations SET accepted_at = NOW() WHERE user_id = $1 AND accepted_at IS NULL`, inv.UserID)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO account_invitations (id, user_id, email, role, token_hash, invited_by, expires_at, created_at)
+		VALUES ($1, $2, $3, 'EVALUATOR', $4, $5, $6, $7)
+	`, inv.ID, inv.UserID, strings.ToLower(inv.Email), inv.TokenHash, inv.InvitedBy, inv.ExpiresAt, inv.CreatedAt)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 func (s *PgStore) ListTracks(ctx context.Context, f TrackFilter) ([]domain.InternshipTrack, error) {
 	query := `
 		SELECT id, title, slug, domain, short_description, description, banner_path,
@@ -594,6 +627,9 @@ func (s *PgStore) CreateTrack(ctx context.Context, t domain.InternshipTrack, top
 	}
 	defer tx.Rollback(ctx)
 
+	if t.LearningOutcomes == nil {
+		t.LearningOutcomes = []string{}
+	}
 	outcomesJSON, _ := json.Marshal(t.LearningOutcomes)
 	var createdBy any
 	if t.CreatedBy != "" {
@@ -640,6 +676,9 @@ func (s *PgStore) UpdateTrack(ctx context.Context, t domain.InternshipTrack, top
 	}
 	defer tx.Rollback(ctx)
 
+	if t.LearningOutcomes == nil {
+		t.LearningOutcomes = []string{}
+	}
 	outcomesJSON, _ := json.Marshal(t.LearningOutcomes)
 	ct, err := tx.Exec(ctx, `
 		UPDATE internship_tracks SET
