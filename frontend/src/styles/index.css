@@ -3,7 +3,9 @@
 @tailwind utilities;
 
 @layer base {
-  html, body {
+
+  html,
+  body {
     scroll-behavior: smooth;
     -webkit-text-size-adjust: 100%;
     overflow-x: hidden;
@@ -22,7 +24,8 @@
     color: #F2EFE5;
   }
 
-  h1, h2 {
+  h1,
+  h2 {
     font-family: 'Instrument Serif', Georgia, serif;
     letter-spacing: -0.02em;
     font-weight: 400;
@@ -36,7 +39,11 @@
 
 @layer components {
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-[8px] bg-[#62644E] px-5 py-2.5 font-sans text-sm font-medium text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#4D4F3D] hover:shadow-[0_6px_18px_rgba(98,100,78,0.28)] focus:outline-none focus:ring-2 focus:ring-[#62644E] focus:ring-offset-2 disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-[8px] bg-[#62644E] px-5 py-2.5 font-sans text-sm font-medium text-white transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#4D4F3D] focus:outline-none focus:ring-2 focus:ring-[#62644E] focus:ring-offset-2 disabled:opacity-50;
+  }
+
+  .btn-primary:hover {
+    box-shadow: 0 6px 18px rgba(98, 100, 78, 0.28);
   }
 
   .btn-secondary {
@@ -62,6 +69,7 @@
     opacity: 0;
     transform: translate3d(0, 22px, 0);
   }
+
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
@@ -69,27 +77,36 @@
 }
 
 @keyframes leafSway {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translate3d(0, 0, 0) rotate(0deg);
   }
+
   50% {
     transform: translate3d(4px, -6px, 0) rotate(1.4deg);
   }
 }
 
 @keyframes leafSwayReverse {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translate3d(0, 0, 0) rotate(0deg);
   }
+
   50% {
     transform: translate3d(-5px, -4px, 0) rotate(-1.6deg);
   }
 }
 
 @keyframes mossOrbFloat {
-  0%, 100% {
+
+  0%,
+  100% {
     transform: translate3d(0, 0, 0) scale(1);
   }
+
   50% {
     transform: translate3d(4%, -5%, 0) scale(1.06);
   }
@@ -99,6 +116,7 @@
   0% {
     transform: translateX(-100%);
   }
+
   100% {
     transform: translateX(100%);
   }
@@ -173,6 +191,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .aurora-orb-moss,
   .aurora-orb-warm,
   .cobalt-sweep-line::after,
@@ -181,6 +200,7 @@
   .leaf-sway-reverse {
     animation: none;
   }
+
   .reveal-block {
     opacity: 1;
     transform: none;

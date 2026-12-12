@@ -1,10 +1,10 @@
 services:
   - type: web
-    name: tylosolution-api
+    name: tylosolution
     runtime: docker
     plan: starter
-    dockerfilePath: ./backend/Dockerfile
-    dockerContext: ./backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /healthz
     envVars:
       - key: APP_ENV
@@ -12,19 +12,19 @@ services:
       - key: APP_NAME
         value: TyloSolution
       - key: APP_URL
-        value: https://tylosolution.vercel.app
+        value: https://tylosolution.onrender.com
       - key: API_URL
         value: https://tylosolution.onrender.com
       - key: FRONTEND_ORIGIN
-        value: https://tylosolution.vercel.app
+        value: https://tylosolution.onrender.com,https://tylosolution.vercel.app
       - key: PUBLIC_VERIFY_BASE_URL
-        value: https://tylosolution.vercel.app/verify
+        value: https://tylosolution.onrender.com/verify
       - key: PORT
         value: "8080"
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAME_SITE
-        value: None
+        value: Lax
       - key: SESSION_TTL_HOURS
         value: "168"
       - key: SESSION_IDLE_MINUTES

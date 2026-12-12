@@ -197,6 +197,9 @@ type VerifyPaymentInput struct {
 
 // VerifyPaymentSignature verifies Razorpay HMAC-SHA256 signature and records the transaction.
 func (s *Service) VerifyPaymentSignature(ctx context.Context, studentID string, in VerifyPaymentInput, ip, reqID string) (*domain.PaymentTransaction, error) {
+	in.RazorpayOrderID = strings.TrimSpace(in.RazorpayOrderID)
+	in.RazorpayPaymentID = strings.TrimSpace(in.RazorpayPaymentID)
+	in.RazorpaySignature = strings.TrimSpace(in.RazorpaySignature)
 	if in.RazorpayOrderID == "" || in.RazorpayPaymentID == "" || in.RazorpaySignature == "" {
 		return nil, ErrInvalidSignature
 	}
@@ -207,7 +210,18 @@ func (s *Service) VerifyPaymentSignature(ctx context.Context, studentID string, 
 	if ord.StudentID != studentID {
 		return nil, errors.New("forbidden: order belongs to another student")
 	}
-	if !VerifyHMACSHA256(in.RazorpayOrderID+"|"+in.RazorpayPaymentID, in.RazorpaySignature, s.effectiveKeySecret()) {
+	secret := s.effectiveKeySecret()
+	if !VerifyHMACSHA256(in.RazorpayOrderID+"|"+in.RazorpayPaymentID, in.RazorpaySignature, secret) {
+		keyPrefix := s.cfg.RazorpayKeyID
+		if len(keyPrefix) > 9 {
+			keyPrefix = keyPrefix[:9]
+		}
+		slog.Default().Warn("razorpay_signature_mismatch",
+			"order_id", in.RazorpayOrderID,
+			"payment_id", in.RazorpayPaymentID,
+			"key_prefix", keyPrefix,
+			"secret_len", len(secret),
+		)
 		s.audit.Record(ctx, studentID, string(domain.RoleStudent), "PAYMENT_SIGNATURE_FAILED", "PAYMENT_ORDER", ord.ID, nil, nil, "Invalid payment signature", ip, reqID)
 		return nil, ErrInvalidSignature
 	}
@@ -680,8 +694,8 @@ func (s *Service) ResolveComplaint(ctx context.Context, adminID, complaintID str
 }
 
 func (s *Service) effectiveKeySecret() string {
-	if s.cfg.RazorpayKeySecret != "" {
-		return s.cfg.RazorpayKeySecret
+	if sec := strings.TrimSpace(s.cfg.RazorpayKeySecret); sec != "" {
+		return sec
 	}
 	return "test_razorpay_secret"
 }

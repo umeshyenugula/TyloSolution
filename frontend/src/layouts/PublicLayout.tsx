@@ -8,7 +8,6 @@ import { useTheme } from '../hooks/useTheme';
 const NAV_LINKS = [
   { label: 'Programmes', to: '/#programmes' },
   { label: 'Tracks', to: '/internships' },
-  { label: 'Approach', to: '/#approach' },
   { label: 'Verify', to: '/verify' },
   { label: 'Contact', to: '/#contact' },
 ];
@@ -18,7 +17,6 @@ const ALL_MOBILE_LINKS = [
   { label: 'About Us', to: '/#about' },
   { label: 'Programmes', to: '/#programmes' },
   { label: 'Internship Tracks', to: '/internships' },
-  { label: 'Our Approach', to: '/#approach' },
   { label: 'Verify Certificate', to: '/verify' },
   { label: 'Contact & Enquiry', to: '/#contact' },
 ];
@@ -65,7 +63,7 @@ export function PublicLayout() {
 
       {/* Vestris-inspired Calm Ivory Pill Header */}
       <header className="sticky top-3 z-40 w-full px-3 sm:px-6">
-        <div className="mx-auto flex h-14 sm:h-16 w-full max-w-6xl items-center justify-between gap-4 rounded-[12px] border border-[#2B2927]/10 bg-[#FCFBF4]/92 px-4 sm:px-6 shadow-[0_6px_28px_rgba(43,41,39,0.06)] backdrop-blur-md dark:border-white/10 dark:bg-[#1D1C19]/92">
+        <div className="mx-auto flex h-14 sm:h-16 w-full max-w-6xl items-center justify-between gap-3 rounded-[12px] border border-[#2B2927]/12 bg-[#FCFBF4]/95 px-3.5 sm:px-6 shadow-[0_6px_28px_rgba(43,41,39,0.08)] backdrop-blur-md dark:border-white/15 dark:bg-[#1D1C19]/95">
           <Link to="/" aria-label="TyloSolution Home" className="shrink-0">
             <BrandLogo badgeText="Portal" />
           </Link>
@@ -238,7 +236,7 @@ export function PublicLayout() {
           {/* Classical Horizontal Index Grid */}
           <div className="grid gap-10 border-y border-white/15 py-12 sm:grid-cols-2 lg:grid-cols-4 lg:gap-12">
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E8361E]">01 · Programmes</p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#D8849F]">01 · Programmes</p>
               <ul className="mt-5 space-y-2.5 text-sm text-white/80">
                 <li><Link to="/internships" className="transition-colors hover:text-white">Open Cohort Tracks</Link></li>
                 <li><Link to="/verify" className="transition-colors hover:text-white">Public CID Lookup</Link></li>
@@ -248,7 +246,7 @@ export function PublicLayout() {
             </div>
 
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E8361E]">02 · Governance</p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#D8849F]">02 · Governance</p>
               <ul className="mt-5 space-y-2.5 text-sm text-white/80">
                 <li><Link to="/privacy-policy" className="transition-colors hover:text-white">Privacy Policy</Link></li>
                 <li><Link to="/terms" className="transition-colors hover:text-white">Terms of Service</Link></li>
@@ -258,7 +256,7 @@ export function PublicLayout() {
             </div>
 
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E8361E]">03 · Evaluation</p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#D8849F]">03 · Evaluation</p>
               <p className="mt-5 text-sm leading-relaxed text-white/65">
                 Track evaluation officers operate within administrator-assigned cohorts with complete rubric auditability.
               </p>
@@ -271,7 +269,7 @@ export function PublicLayout() {
             </div>
 
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#E8361E]">04 · Admissions</p>
+              <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#D8849F]">04 · Admissions</p>
               <ul className="mt-5 space-y-2.5 text-sm text-white/80">
                 <li>admissions@tylosolution.org</li>
                 <li>+91 80 4120 8890</li>

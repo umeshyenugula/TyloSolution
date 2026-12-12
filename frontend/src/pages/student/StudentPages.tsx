@@ -279,9 +279,14 @@ export function StudentApplicationsPage() {
         body: JSON.stringify({ application_id: payingApp.id, accept_policies: acceptPolicy }),
       });
 
-      // Open Razorpay Checkout if loaded and live, otherwise guide test-mode verification safely
-      const win = window as unknown as { Razorpay?: new (opts: Record<string, unknown>) => { open: () => void } };
-      if (!res.test_mode && win.Razorpay) {
+      // Open Razorpay Checkout whenever a real Razorpay gateway order was created (both test & live keys)
+      const win = window as unknown as {
+        Razorpay?: new (opts: Record<string, unknown>) => {
+          open: () => void;
+          on?: (event: string, cb: (errResp: { error?: { description?: string } }) => void) => void;
+        };
+      };
+      if (!res.order.razorpay_order_id.startsWith('order_test_') && win.Razorpay) {
         const rzp = new win.Razorpay({
           key: res.razorpay_key_id || import.meta.env.VITE_RAZORPAY_KEY_ID,
           amount: res.order.amount_paise,
@@ -289,9 +294,16 @@ export function StudentApplicationsPage() {
           order_id: res.order.razorpay_order_id,
           name: 'TyloSolution',
           description: payingApp.track_title || 'Internship Enrollment Fee',
-          handler: async (resp: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
+          handler: async (resp: { razorpay_order_id?: string; razorpay_payment_id: string; razorpay_signature: string }) => {
             try {
-              await apiRequest('/payments/verify', { method: 'POST', body: JSON.stringify(resp) });
+              await apiRequest('/payments/verify', {
+                method: 'POST',
+                body: JSON.stringify({
+                  razorpay_order_id: resp.razorpay_order_id || res.order.razorpay_order_id,
+                  razorpay_payment_id: resp.razorpay_payment_id,
+                  razorpay_signature: resp.razorpay_signature,
+                }),
+              });
               setMsg('Payment verified! Your application is now awaiting administrative review.');
               setPayingApp(null);
               load();
@@ -305,6 +317,9 @@ export function StudentApplicationsPage() {
               load();
             },
           },
+        });
+        rzp.on?.('payment.failed', (failResp) => {
+          setErr(failResp?.error?.description || 'Payment failed at Razorpay gateway. Please retry or raise a payment complaint.');
         });
         rzp.open();
       } else {

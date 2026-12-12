@@ -86,7 +86,7 @@ export function ScrollScrubText({
       const rect = el.getBoundingClientRect();
       const vh = window.innerHeight || 800;
       const raw = (vh * 0.9 - rect.top) / (vh * 0.56);
-      setProgress(Math.max(0.22, Math.min(1, raw)));
+      setProgress(Math.max(0.55, Math.min(1, raw)));
     };
 
     update();

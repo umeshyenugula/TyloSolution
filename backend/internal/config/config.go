@@ -45,12 +45,13 @@ type Config struct {
 // Load reads environment variables and validates security invariants.
 func Load() (*Config, error) {
 	appEnv := strings.ToLower(getEnv("APP_ENV", "development"))
+	appURL := strings.TrimRight(getEnv("APP_URL", "http://localhost:8080"), "/")
 	cfg := &Config{
 		AppEnv:           appEnv,
 		AppName:          getEnv("APP_NAME", "TyloSolution"),
-		AppURL:           strings.TrimRight(getEnv("APP_URL", "http://localhost:5173"), "/"),
-		APIURL:           strings.TrimRight(getEnv("API_URL", "http://localhost:8080"), "/"),
-		FrontendOrigin:   strings.TrimRight(getEnv("FRONTEND_ORIGIN", "http://localhost:5173"), "/"),
+		AppURL:           appURL,
+		APIURL:           strings.TrimRight(getEnv("API_URL", appURL), "/"),
+		FrontendOrigin:   strings.TrimRight(getEnv("FRONTEND_ORIGIN", appURL), "/"),
 		Port:             getEnv("PORT", "8080"),
 		DatabaseURL:      os.Getenv("DATABASE_URL"),
 		TestDatabaseURL:  os.Getenv("TEST_DATABASE_URL"),
@@ -78,7 +79,7 @@ func Load() (*Config, error) {
 
 		StorageLocalRoot: getEnv("STORAGE_LOCAL_ROOT", "./storage_data"),
 
-		PublicVerifyBaseURL: strings.TrimRight(getEnv("PUBLIC_VERIFY_BASE_URL", "http://localhost:5173/verify"), "/"),
+		PublicVerifyBaseURL: strings.TrimRight(getEnv("PUBLIC_VERIFY_BASE_URL", appURL+"/verify"), "/"),
 		FrontendDistDir:     strings.TrimSpace(os.Getenv("FRONTEND_DIST_DIR")),
 		MaxUploadBytes:      int64(getInt("MAX_UPLOAD_MB", 10)) * 1024 * 1024,
 	}

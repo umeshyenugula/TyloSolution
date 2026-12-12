@@ -5,7 +5,7 @@ COPY frontend/package*.json ./
 RUN npm ci
 COPY frontend/ ./
 ARG VITE_API_BASE_URL=/api/v1
-ARG VITE_RAZORPAY_KEY_ID=rzp_test_replace_me
+ARG VITE_RAZORPAY_KEY_ID=
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
 ENV VITE_RAZORPAY_KEY_ID=${VITE_RAZORPAY_KEY_ID}
 RUN npm run build
@@ -20,7 +20,7 @@ COPY backend/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/tylosolution-api ./cmd/api
 RUN CGO_ENABLED=0 GOOS=linux go build -o /out/tylosolution ./cmd/admin
 
-# Stage 3: Minimal Production Runtime
+# Stage 3: Unified Production Runtime (Frontend SPA + Go REST API)
 FROM alpine:3.21
 WORKDIR /app
 RUN apk add --no-cache ca-certificates tzdata wget

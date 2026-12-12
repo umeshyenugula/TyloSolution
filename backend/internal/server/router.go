@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,6 +76,7 @@ func (a *App) Router() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestIDAndLog(a.Log))
 	r.Use(middleware.SecurityHeaders())
+	r.Use(middleware.GzipCompression())
 	r.Use(middleware.CORS(a.Cfg))
 	r.Use(middleware.CSRFProtection())
 
@@ -84,12 +86,15 @@ func (a *App) Router() http.Handler {
 	r.Get("/api/v1/health", a.handleHealth)
 
 	r.Route("/api/v1", func(api chi.Router) {
-		// Public endpoints
-		api.Get("/public/cms", a.handlePublicCMS)
-		api.Get("/public/policies", a.handlePublicPolicies)
+		// Public endpoints (short edge/browser caching for fast storefront rendering)
+		api.Group(func(pub chi.Router) {
+			pub.Use(cacheControlPublic(60, 300))
+			pub.Get("/public/cms", a.handlePublicCMS)
+			pub.Get("/public/policies", a.handlePublicPolicies)
+			pub.Get("/internships", a.handleListInternships)
+			pub.Get("/internships/{idOrSlug}", a.handleGetInternship)
+		})
 		api.Post("/public/contact", a.handlePublicContact)
-		api.Get("/internships", a.handleListInternships)
-		api.Get("/internships/{idOrSlug}", a.handleGetInternship)
 		api.Get("/verify/{cid}", a.handlePublicVerifyCID)
 		api.Get("/verify/{cid}/pdf", a.handlePublicVerifyPDF)
 
@@ -232,6 +237,16 @@ func (a *App) Router() http.Handler {
 	return r
 }
 
+func cacheControlPublic(maxAge, swr int) func(http.Handler) http.Handler {
+	val := "public, max-age=" + strconv.Itoa(maxAge) + ", stale-while-revalidate=" + strconv.Itoa(swr)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", val)
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func spaHandler(distDir string) http.HandlerFunc {
 	fs := http.FileServer(http.Dir(distDir))
 	indexPath := filepath.Join(distDir, "index.html")
@@ -243,9 +258,15 @@ func spaHandler(distDir string) http.HandlerFunc {
 		clean := strings.TrimPrefix(filepath.Clean(r.URL.Path), string(filepath.Separator))
 		candidate := filepath.Join(distDir, clean)
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+			if strings.HasPrefix(r.URL.Path, "/assets/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				w.Header().Set("Cache-Control", "public, max-age=3600")
+			}
 			fs.ServeHTTP(w, r)
 			return
 		}
+		w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 		http.ServeFile(w, r, indexPath)
 	}
 }

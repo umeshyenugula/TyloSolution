@@ -41,7 +41,10 @@ func Authenticate(store database.Store, cfg *config.Config) func(http.Handler) h
 				return
 			}
 
-			_ = store.TouchSession(r.Context(), sess.ID, now)
+			if now.Sub(sess.LastActivityAt) > 2*time.Minute {
+				_ = store.TouchSession(r.Context(), sess.ID, now)
+			}
+			w.Header().Set("Cache-Control", "no-store")
 
 			ctx := context.WithValue(r.Context(), CtxUser, user)
 			ctx = context.WithValue(ctx, CtxSession, sess)

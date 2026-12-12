@@ -115,53 +115,56 @@ export function HomePage() {
       )}
 
       {/* Clean Editorial Hero with Minimal Fresh Ambient Background */}
-      <section className="relative overflow-hidden pt-12 pb-20 sm:pt-20 sm:pb-28 lg:pt-24 lg:pb-32">
+      <section className="relative overflow-hidden pt-8 pb-14 sm:pt-18 sm:pb-24 lg:pt-24 lg:pb-32">
         <AmbientCanvas />
 
         <div className="relative z-10 mx-auto max-w-4xl px-4 text-center sm:px-6 hero-rise">
-          <h1 className="mt-2 font-serif text-[clamp(2.6rem,6.3vw,5.4rem)] font-normal leading-[1.01] tracking-[-0.025em] text-[#2B2927] dark:text-[#F2EFE5]">
+          <p className="font-certificate text-2xl sm:text-3xl text-[#762B42] dark:text-[#D8849F]">
+            Proof in every deliverable
+          </p>
+          <h1 className="mt-1 font-serif text-[clamp(2.35rem,6.3vw,5.4rem)] font-normal leading-[1.03] tracking-[-0.025em] text-[#2B2927] dark:text-[#F2EFE5]">
             Know what&apos;s backed
             <br />
             <span className="italic">by real verified work.</span>
           </h1>
 
-          <p className="mx-auto mt-6 max-w-xl text-base sm:text-lg leading-relaxed text-[#2B2927]/70 dark:text-[#F2EFE5]/70">
+          <p className="mx-auto mt-5 max-w-xl text-sm sm:text-lg leading-relaxed text-[#2B2927]/75 dark:text-[#F2EFE5]/75">
             A structured internship ecosystem where learning modules, evaluator-scored deliverables, and
             publicly verifiable achievement credentials stay tied to official records.
           </p>
 
-          {/* Centered Search / Verify Pill Bar mirroring score.vestris.ai */}
+          {/* Centered Search / Verify Pill Bar */}
           <form
             onSubmit={handleHeroSearch}
-            className="mx-auto mt-9 flex w-full max-w-xl items-center gap-2 rounded-[12px] border border-[#2B2927]/12 bg-[#FCFBF4] p-2 shadow-[0_14px_38px_rgba(43,41,39,0.08)] dark:border-white/15 dark:bg-[#1D1C19]"
+            className="mx-auto mt-7 flex w-full max-w-xl items-center gap-2 rounded-[12px] border border-[#2B2927]/15 bg-[#FCFBF4] p-1.5 sm:p-2 shadow-[0_14px_38px_rgba(43,41,39,0.08)] dark:border-white/15 dark:bg-[#1D1C19]"
           >
-            <Search className="ml-2.5 h-4 w-4 shrink-0 text-[#2B2927]/45 dark:text-white/45" />
+            <Search className="ml-2 h-4 w-4 shrink-0 text-[#2B2927]/45 dark:text-white/45" />
             <input
               type="text"
               value={heroQuery}
               onChange={(e) => setHeroQuery(e.target.value)}
-              placeholder="Search cohorts (e.g. Full Stack) or paste TYLO-2026-..."
-              className="min-w-0 flex-1 bg-transparent px-2 py-2 text-sm text-[#2B2927] placeholder:text-[#2B2927]/45 focus:outline-none dark:text-white dark:placeholder:text-white/45"
+              placeholder="Search tracks or TYLO-2026-..."
+              className="min-w-0 flex-1 bg-transparent px-1.5 py-2 text-sm text-[#2B2927] placeholder:text-[#2B2927]/45 focus:outline-none dark:text-white dark:placeholder:text-white/45"
             />
             <button
               type="submit"
               aria-label="Search tracks or verify CID"
-              className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[8px] bg-[#62644E] px-4 text-xs font-medium text-white transition-colors hover:bg-[#4D4F3D]"
+              className="flex h-9 sm:h-10 shrink-0 items-center justify-center gap-1.5 rounded-[8px] bg-[#62644E] px-3.5 sm:px-4 text-xs font-medium text-white transition-colors hover:bg-[#4D4F3D]"
             >
               <Search className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Search</span>
+              <span>Search</span>
             </button>
           </form>
 
-          <p className="mt-3 text-xs text-[#2B2927]/55 dark:text-white/55">
-            Instant track discovery &amp; zero-login certificate verification. No account needed to inspect.
+          <p className="mt-3 text-xs text-[#2B2927]/60 dark:text-white/60">
+            Instant track discovery &amp; zero-login certificate verification.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link to="/internships" className="btn-primary px-6 py-3">
+          <div className="mt-7 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
+            <Link to="/internships" className="btn-primary w-full sm:w-auto px-6 py-3">
               Explore internships <ArrowRight className="h-4 w-4" />
             </Link>
-            <Link to="/verify" className="btn-secondary px-6 py-3">
+            <Link to="/verify" className="btn-secondary w-full sm:w-auto px-6 py-3">
               <ShieldCheck className="h-4 w-4 text-[#62644E] dark:text-[#A3A68B]" />
               Verify a certificate
             </Link>
@@ -169,48 +172,118 @@ export function HomePage() {
         </div>
       </section>
 
-      {/* Vestris Atmospheric Editorial Panel with Scroll-Scrubbed Serif Statement */}
-      <section id="about" className="mx-auto w-full max-w-6xl px-4 pb-16 sm:px-6 sm:pb-24">
+      {/* Editorial Atmospheric Panel + Tactile Scrapbook Archive Collage */}
+      <section id="about" className="mx-auto w-full max-w-6xl px-4 pb-14 sm:px-6 sm:pb-24 space-y-10 sm:space-y-12">
         <RevealSection>
-          <div className="relative overflow-hidden rounded-[18px] bg-gradient-to-br from-[#3C4639] via-[#2B3328] to-[#1D231B] px-6 py-20 sm:px-14 sm:py-28 lg:py-36 shadow-[0_24px_60px_rgba(29,35,27,0.18)]">
-            {/* Soft Window Light Gradient Overlay */}
+          <div className="relative overflow-hidden rounded-[16px] sm:rounded-[18px] bg-gradient-to-br from-[#241B20] via-[#1C1619] to-[#141113] px-5 py-14 sm:px-14 sm:py-24 lg:py-32 shadow-[0_24px_60px_rgba(20,17,19,0.22)]">
+            {/* Soft Moody Dusty-Rose Ambient Glow */}
             <div
-              className="pointer-events-none absolute -top-24 right-10 h-80 w-80 rounded-full bg-[#A8B499]/15 blur-3xl"
+              className="pointer-events-none absolute -top-24 right-10 h-80 w-80 rounded-full bg-[#D8849F]/15 blur-3xl"
+              aria-hidden="true"
+            />
+            <div
+              className="pointer-events-none absolute -bottom-24 left-12 h-72 w-72 rounded-full bg-[#62644E]/15 blur-3xl"
               aria-hidden="true"
             />
             <div className="relative z-10 mx-auto max-w-3xl text-center">
-              <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#D7DBC6]/80">
+              <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[#E8C5D1]/85">
                 Institutional Thesis
               </p>
               <ScrollScrubText
                 lightOnDark
                 text="We organize your learning curriculum, score every practical submission, and tie every credential directly to the evaluator record it came from. So when teams evaluate your work, the proof is already there."
-                className="mt-6 font-serif text-2xl sm:text-4xl lg:text-[2.75rem] leading-[1.22] tracking-[-0.015em]"
+                className="mt-5 font-serif text-xl sm:text-4xl lg:text-[2.75rem] leading-[1.28] sm:leading-[1.22] tracking-[-0.015em]"
               />
+            </div>
+          </div>
+        </RevealSection>
+
+        {/* Asymmetrical Tactile Editorial Collage */}
+        <RevealSection delayMs={90}>
+          <div className="grid gap-6 md:grid-cols-12 items-center">
+            <div className="md:col-span-5 space-y-3">
+              <p className="font-certificate text-2xl text-[#762B42] dark:text-[#D8849F]">
+                Tactile credentials, built to endure
+              </p>
+              <h2 className="font-serif text-3xl sm:text-4xl leading-[1.08] text-[#2B2927] dark:text-[#F2EFE5]">
+                Every milestone leaves a{' '}
+                <span className="italic">verifiable paper trail.</span>
+              </h2>
+              <p className="text-sm leading-relaxed text-[#2B2927]/75 dark:text-[#F2EFE5]/75">
+                From signed cohort offer letters to archival ivory completion certificates, every student artifact
+                is generated dynamically from immutable database evaluations.
+              </p>
+            </div>
+
+            <div className="md:col-span-7 grid gap-4 sm:gap-5 sm:grid-cols-3 items-stretch pt-1">
+              {/* Artifact 1: Ivory Certificate Clipping */}
+              <Link
+                to="/verify"
+                className="group relative rounded-[12px] border border-[#B8B4AC] bg-[#FAF8F3] p-5 text-[#1F1E1C] shadow-[0_10px_24px_rgba(43,41,39,0.08)] transition-all duration-500 sm:-rotate-2 hover:rotate-0 hover:-translate-y-1"
+              >
+                <span className="mx-auto mb-3 block h-1.5 w-10 rounded-full bg-[#D8D3C8]" aria-hidden="true" />
+                <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#57534E]">Archival PDF</p>
+                <p className="mt-1.5 font-serif text-xl leading-tight">Completion Certificate</p>
+                <div className="my-3 border-b border-dotted border-[#B8B4AC]" />
+                <p className="font-certificate text-2xl text-[#762B42]">Diamond Standing</p>
+                <p className="mt-3 font-mono text-[10px] text-[#57534E]">TYLO-2026-QR · Portrait A4</p>
+              </Link>
+
+              {/* Artifact 2: Moody Plum/Rose Merit Card */}
+              <Link
+                to="/internships"
+                className="group relative rounded-[12px] border border-[#3E2A33] bg-[#22191E] p-5 text-[#F8F3F5] shadow-[0_12px_28px_rgba(34,25,30,0.2)] transition-all duration-500 sm:translate-y-2 sm:rotate-1 hover:rotate-0 hover:-translate-y-1"
+              >
+                <span className="mx-auto mb-3 block h-1.5 w-10 rounded-full bg-[#D8849F]/40" aria-hidden="true" />
+                <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#D8849F]">Rubric Engine</p>
+                <p className="mt-1.5 font-serif text-xl leading-tight">Four-Tier Merit Scale</p>
+                <div className="my-3 border-b border-dotted border-white/20" />
+                <ul className="space-y-1 font-mono text-[10px] text-[#F8F3F5]/85">
+                  <li>90%+ · Diamond</li>
+                  <li>80%+ · Gold</li>
+                  <li>65%+ · Silver</li>
+                  <li>40%+ · Bronze</li>
+                </ul>
+              </Link>
+
+              {/* Artifact 3: Offer Letter Stationery Slip */}
+              <Link
+                to="/internships"
+                className="group relative rounded-[12px] border border-[#2B2927]/15 bg-[#FCFBF4] p-5 text-[#2B2927] shadow-[0_10px_24px_rgba(43,41,39,0.07)] transition-all duration-500 sm:-rotate-1 hover:rotate-0 hover:-translate-y-1 dark:border-white/15 dark:bg-[#22211E] dark:text-[#F2EFE5]"
+              >
+                <span className="mx-auto mb-3 block h-1.5 w-10 rounded-full bg-[#62644E]/35" aria-hidden="true" />
+                <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#62644E] dark:text-[#A3A68B]">Admissions</p>
+                <p className="mt-1.5 font-serif text-xl leading-tight">Cohort Offer Letter</p>
+                <div className="my-3 border-b border-dotted border-[#2B2927]/20 dark:border-white/15" />
+                <p className="text-xs leading-relaxed text-[#2B2927]/75 dark:text-white/75">
+                  Issued automatically upon administrative review &amp; payment verification.
+                </p>
+                <p className="mt-3 font-mono text-[10px] font-medium text-[#62644E] dark:text-[#A3A68B]">Status: Confirmed →</p>
+              </Link>
             </div>
           </div>
         </RevealSection>
       </section>
 
-      {/* Ouro Labs Architectural Contrast Showcase + Studio Stamp + Marquee */}
-      <section id="approach" className="border-y border-[#2B2927]/12 bg-[#DDDBD6]/75 py-16 sm:py-24 dark:border-white/10 dark:bg-[#191815]">
+      {/* Architectural Contrast Showcase + Stage Switcher + Marquee */}
+      <section className="border-y border-[#2B2927]/12 bg-[#EBE7DA]/75 py-14 sm:py-24 dark:border-white/10 dark:bg-[#191815]">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
-            <div className="lg:col-span-7 space-y-6">
+          <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
+            <div className="lg:col-span-7 space-y-5 sm:space-y-6">
               <div className="flex items-center justify-between border-b border-[#2B2927]/15 pb-3 dark:border-white/15">
                 <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#2B2927]/70 dark:text-white/70">
-                  STUDIO ARCHITECTURE
+                  PLATFORM ARCHITECTURE
                 </span>
-                <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#E8361E]">
+                <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-[#762B42] dark:text-[#D8849F]">
                   SYSTEMS · EVALUATION
                 </span>
               </div>
 
-              <h2 className="font-studio text-[clamp(2.2rem,5vw,4.5rem)] font-normal uppercase leading-[0.94] tracking-[-0.03em] text-[#1A1918] dark:text-[#F2EFE5]">
+              <h2 className="font-studio text-[clamp(2rem,5vw,4.3rem)] font-normal uppercase leading-[0.96] tracking-[-0.03em] text-[#1A1918] dark:text-[#F2EFE5]">
                 LEARNING WITH
                 <br />
                 NEW RIGOUR OF{' '}
-                <span className="text-[#E8361E]">EXECUTION.</span>
+                <span className="text-[#762B42] dark:text-[#D8849F]">EXECUTION.</span>
               </h2>
 
               <p className="max-w-xl text-sm sm:text-base leading-relaxed text-[#2B2927]/75 dark:text-[#F2EFE5]/75">
@@ -219,7 +292,7 @@ export function HomePage() {
               </p>
             </div>
 
-            {/* Interactive Stage Switcher mirroring Ouro Systems Experimentation */}
+            {/* Interactive Stage Switcher */}
             <div className="lg:col-span-5 space-y-3">
               {SYNC_STAGES.map((stage, idx) => {
                 const active = idx === activeStage;
@@ -228,23 +301,23 @@ export function HomePage() {
                     key={stage.word}
                     type="button"
                     onClick={() => setActiveStage(idx)}
-                    className={`w-full rounded-[12px] border p-5 text-left transition-all duration-300 ${
+                    className={`w-full rounded-[12px] border p-4 sm:p-5 text-left transition-all duration-300 ${
                       active
-                        ? 'border-[#2B2927] bg-[#FCFBF4] shadow-[0_10px_28px_rgba(43,41,39,0.08)] dark:border-[#8D9070] dark:bg-[#22211E]'
-                        : 'border-[#2B2927]/12 bg-[#EBE7DA]/70 opacity-75 hover:opacity-100 dark:border-white/10 dark:bg-[#1D1C19]'
+                        ? 'border-[#762B42] bg-[#FCFBF4] shadow-[0_10px_28px_rgba(43,41,39,0.08)] dark:border-[#D8849F] dark:bg-[#22211E]'
+                        : 'border-[#2B2927]/12 bg-[#FCFBF4]/60 hover:bg-[#FCFBF4] dark:border-white/10 dark:bg-[#1D1C19]'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <p className="font-studio text-lg font-medium tracking-tight text-[#2B2927] dark:text-white">
+                      <p className="font-studio text-base sm:text-lg font-medium tracking-tight text-[#2B2927] dark:text-white">
                         {stage.idx}. {stage.word}
                       </p>
                       <span
                         className={`h-2 w-2 rounded-full transition-colors ${
-                          active ? 'bg-[#E8361E]' : 'bg-[#2B2927]/20 dark:bg-white/20'
+                          active ? 'bg-[#762B42] dark:bg-[#D8849F]' : 'bg-[#2B2927]/20 dark:bg-white/20'
                         }`}
                       />
                     </div>
-                    <p className="mt-2 text-sm leading-relaxed text-[#2B2927]/70 dark:text-white/70">
+                    <p className="mt-2 text-sm leading-relaxed text-[#2B2927]/75 dark:text-white/75">
                       {stage.summary}
                     </p>
                   </button>
