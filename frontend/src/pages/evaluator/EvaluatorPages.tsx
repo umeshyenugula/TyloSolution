@@ -7,7 +7,7 @@ import {
   CourseModule, InternshipTrack, ScoreSummary, StudentProfile,
 } from '../../types';
 import { formatDateIST, formatDateTimeIST } from '../../utils/format';
-import { EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
+import { ActionButton, EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
 import { ModuleContentEditor } from '../../components/ModuleContentEditor';
 
 interface AssignedTrackView {
@@ -194,6 +194,7 @@ export function EvaluatorEvaluationsPage() {
   const [statusMap, setStatusMap] = useState<Record<string, string>>({});
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
+  const [gradingId, setGradingId] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -209,8 +210,10 @@ export function EvaluatorEvaluationsPage() {
   }, []);
 
   async function grade(subId: string) {
+    if (gradingId) return;
     setErr('');
     setMsg('');
+    setGradingId(subId);
     try {
       await apiRequest(`/evaluator/submissions/${subId}/evaluate`, {
         method: 'POST',
@@ -224,6 +227,8 @@ export function EvaluatorEvaluationsPage() {
       await load();
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Evaluation failed');
+    } finally {
+      setGradingId(null);
     }
   }
 
@@ -282,9 +287,15 @@ export function EvaluatorEvaluationsPage() {
                   <option value="APPROVED">APPROVED</option>
                   <option value="RESUBMISSION_REQUIRED">RESUBMISSION REQUIRED</option>
                 </select>
-                <button type="button" onClick={() => grade(submission.id)} className="btn-primary text-xs uppercase">
+                <ActionButton
+                  type="button"
+                  loading={gradingId === submission.id}
+                  loadingText="Submitting..."
+                  onClick={() => grade(submission.id)}
+                  className="btn-primary text-xs uppercase"
+                >
                   Submit Evaluation
-                </button>
+                </ActionButton>
               </div>
               <textarea
                 rows={2}
@@ -311,6 +322,7 @@ export function EvaluatorContentPage() {
   const [contentHtml, setContentHtml] = useState('');
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
+  const [savingMod, setSavingMod] = useState(false);
 
   useEffect(() => {
     apiRequest<AssignedTrackView[]>('/evaluator/tracks').then((d) => {
@@ -332,8 +344,10 @@ export function EvaluatorContentPage() {
 
   async function saveMod(e: React.FormEvent) {
     e.preventDefault();
+    if (savingMod) return;
     setErr('');
     setMsg('');
+    setSavingMod(true);
     try {
       if (editingId) {
         await apiRequest(`/evaluator/modules/${editingId}`, {
@@ -355,6 +369,8 @@ export function EvaluatorContentPage() {
       loadMods(trackId);
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Unable to save module');
+    } finally {
+      setSavingMod(false);
     }
   }
 
@@ -388,7 +404,14 @@ export function EvaluatorContentPage() {
           <input required placeholder="Module title" className="input-field" value={title} onChange={(e) => setTitle(e.target.value)} />
           <textarea required rows={2} placeholder="Module summary" className="input-field" value={desc} onChange={(e) => setDesc(e.target.value)} />
           <ModuleContentEditor value={contentHtml} onChange={setContentHtml} />
-          <button type="submit" className="btn-primary text-xs uppercase">{editingId ? 'Save Module Content' : 'Add Module'}</button>
+          <ActionButton
+            type="submit"
+            loading={savingMod}
+            loadingText={editingId ? 'Saving...' : 'Adding...'}
+            className="btn-primary text-xs uppercase"
+          >
+            {editingId ? 'Save Module Content' : 'Add Module'}
+          </ActionButton>
         </form>
       )}
       <div className="space-y-3">
@@ -464,6 +487,18 @@ export function EvaluatorAnalyticsPage() {
 
 export function EvaluatorProfilePage() {
   const { user, displayName, logoutAll } = useAuth();
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function handleLogoutAll() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logoutAll();
+    } finally {
+      setLoggingOut(false);
+    }
+  }
+
   return (
     <div className="max-w-xl space-y-6">
       <h1 className="font-heading text-3xl font-bold">Officer Profile</h1>
@@ -473,7 +508,9 @@ export function EvaluatorProfilePage() {
         <p><strong>Role:</strong> {user?.role}</p>
         <p><strong>Status:</strong> {user?.account_status}</p>
       </div>
-      <button type="button" onClick={logoutAll} className="btn-secondary text-xs uppercase">Log Out All Devices</button>
+      <ActionButton type="button" loading={loggingOut} loadingText="Logging out..." onClick={handleLogoutAll} className="btn-secondary text-xs uppercase">
+        Log Out All Devices
+      </ActionButton>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import {
   Certificate, CMSContent, InternshipTrack, PagedResponse, PaymentComplaint, PaymentDetail, PolicyVersion,
 } from '../../types';
 import { formatCurrencyINR, formatDateIST, formatDateTimeIST } from '../../utils/format';
-import { EmptyPanel, ErrorBanner, LoadingPanel, PaginationBar, StatusBadge } from '../../components/UI';
+import { ActionButton, EmptyPanel, ErrorBanner, LoadingPanel, PaginationBar, StatusBadge } from '../../components/UI';
 
 const PAGE_LIMIT = 10;
 
@@ -18,6 +18,9 @@ export function AdminStudentsPage() {
   const [submissions, setSubmissions] = useState<Array<{ track: string; submission: { id: string; student_name: string; assignment_title: string; version: number }; evaluation?: { id: string; marks_awarded: number; max_marks_snapshot: number; feedback: string } }>>([]);
   const [submissionsTotal, setSubmissionsTotal] = useState(0);
   const [submissionOffset, setSubmissionOffset] = useState(0);
+  const [searching, setSearching] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [overridingId, setOverridingId] = useState<string | null>(null);
 
   async function loadStudents(off = studentOffset, q = search) {
     const d = await apiRequest<PagedResponse<(typeof students)[number]>>(
@@ -44,30 +47,48 @@ export function AdminStudentsPage() {
   }, [submissionOffset]);
 
   async function runSearch() {
-    if (studentOffset !== 0) {
-      setStudentOffset(0);
-    } else {
-      await loadStudents(0, search);
+    if (searching) return;
+    setSearching(true);
+    try {
+      if (studentOffset !== 0) {
+        setStudentOffset(0);
+      } else {
+        await loadStudents(0, search);
+      }
+    } finally {
+      setSearching(false);
     }
   }
 
   async function toggleStatus(id: string, current: string) {
+    if (togglingId) return;
     const next = current === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
     const reason = window.prompt(`Reason to set account ${next}:`) || 'Administrative review';
-    await apiRequest(`/admin/students/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status: next, reason }) });
-    loadStudents(studentOffset, search);
+    setTogglingId(id);
+    try {
+      await apiRequest(`/admin/students/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status: next, reason }) });
+      await loadStudents(studentOffset, search);
+    } finally {
+      setTogglingId(null);
+    }
   }
 
   async function overrideEval(evalId: string) {
+    if (overridingId) return;
     const newMarks = window.prompt('Enter updated official marks:');
     if (newMarks === null) return;
     const reason = window.prompt('Enter mandatory reason for marks override:');
     if (!reason) return;
-    await apiRequest(`/admin/evaluations/${evalId}/override`, {
-      method: 'PATCH',
-      body: JSON.stringify({ new_marks: Number(newMarks), reason }),
-    });
-    loadSubmissions(submissionOffset);
+    setOverridingId(evalId);
+    try {
+      await apiRequest(`/admin/evaluations/${evalId}/override`, {
+        method: 'PATCH',
+        body: JSON.stringify({ new_marks: Number(newMarks), reason }),
+      });
+      await loadSubmissions(submissionOffset);
+    } finally {
+      setOverridingId(null);
+    }
   }
 
   return (
@@ -77,7 +98,9 @@ export function AdminStudentsPage() {
           <h1 className="font-heading text-3xl font-bold">Student Management</h1>
           <div className="flex gap-2">
             <input placeholder="Search name, email, college..." className="input-field" value={search} onChange={(e) => setSearch(e.target.value)} />
-            <button type="button" onClick={runSearch} className="btn-primary text-xs uppercase">Search</button>
+            <ActionButton type="button" loading={searching} loadingText="Searching..." onClick={runSearch} className="btn-primary text-xs uppercase">
+              Search
+            </ActionButton>
           </div>
         </div>
         <div className="card-sharp overflow-x-auto">
@@ -92,7 +115,17 @@ export function AdminStudentsPage() {
                   <td className="p-3 text-xs">{s.profile.college} ({s.profile.degree})</td>
                   <td className="p-3 text-xs">{s.applications_count} / {s.certificates_count}</td>
                   <td className="p-3"><StatusBadge status={s.user.account_status} /></td>
-                  <td className="p-3"><button type="button" onClick={() => toggleStatus(s.user.id, s.user.account_status)} className="btn-secondary px-3 py-1 text-xs">{s.user.account_status === 'ACTIVE' ? 'Suspend' : 'Reactivate'}</button></td>
+                  <td className="p-3">
+                    <ActionButton
+                      type="button"
+                      loading={togglingId === s.user.id}
+                      loadingText="Updating..."
+                      onClick={() => toggleStatus(s.user.id, s.user.account_status)}
+                      className="btn-secondary px-3 py-1 text-xs"
+                    >
+                      {s.user.account_status === 'ACTIVE' ? 'Suspend' : 'Reactivate'}
+                    </ActionButton>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -115,7 +148,15 @@ export function AdminStudentsPage() {
                   {item.evaluation && <p className="text-xs">Official Marks: <strong>{item.evaluation.marks_awarded}/{item.evaluation.max_marks_snapshot}</strong> — {item.evaluation.feedback}</p>}
                 </div>
                 {item.evaluation && (
-                  <button type="button" onClick={() => overrideEval(item.evaluation!.id)} className="btn-secondary text-xs uppercase">Override Marks</button>
+                  <ActionButton
+                    type="button"
+                    loading={overridingId === item.evaluation.id}
+                    loadingText="Saving..."
+                    onClick={() => overrideEval(item.evaluation!.id)}
+                    className="btn-secondary text-xs uppercase"
+                  >
+                    Override Marks
+                  </ActionButton>
                 )}
               </div>
             ))}
@@ -178,11 +219,14 @@ export function AdminPaymentsPage() {
     });
   }
 
+  const [savingComplaint, setSavingComplaint] = useState(false);
+
   async function saveComplaintUpdate(e: React.FormEvent) {
     e.preventDefault();
-    if (!editingComplaint) return;
+    if (!editingComplaint || savingComplaint) return;
     setErr('');
     setMsg('');
+    setSavingComplaint(true);
     try {
       await apiRequest(`/admin/payment-complaints/${editingComplaint.id}`, {
         method: 'PATCH',
@@ -193,6 +237,8 @@ export function AdminPaymentsPage() {
       await load();
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Failed to update complaint');
+    } finally {
+      setSavingComplaint(false);
     }
   }
 
@@ -492,7 +538,9 @@ export function AdminPaymentsPage() {
                 />
               </div>
               <div className="flex gap-2">
-                <button type="submit" className="btn-primary text-xs uppercase">Save Complaint Update</button>
+                <ActionButton type="submit" loading={savingComplaint} loadingText="Saving..." className="btn-primary text-xs uppercase">
+                  Save Complaint Update
+                </ActionButton>
                 <button type="button" onClick={() => setEditingComplaint(null)} className="btn-secondary text-xs uppercase">Cancel</button>
               </div>
             </form>
@@ -554,6 +602,7 @@ export function AdminPaymentsPage() {
 
 export function AdminRefundsPage() {
   const [refunds, setRefunds] = useState<Array<{ id: string; transaction_id: string; requested_amount_paise: number; reason: string; status: string; created_at: string }>>([]);
+  const [reviewingAction, setReviewingAction] = useState<string | null>(null);
   async function load() {
     const d = await apiRequest<typeof refunds>('/admin/refunds');
     setRefunds(d || []);
@@ -561,10 +610,16 @@ export function AdminRefundsPage() {
   useEffect(() => { load(); }, []);
 
   async function review(id: string, approve: boolean) {
+    if (reviewingAction) return;
     const reason = window.prompt(approve ? 'Approval reason:' : 'Rejection reason:');
     if (!reason) return;
-    await apiRequest(`/admin/refunds/${id}/review`, { method: 'POST', body: JSON.stringify({ approve, reason }) });
-    load();
+    setReviewingAction(`${id}:${approve ? 'approve' : 'reject'}`);
+    try {
+      await apiRequest(`/admin/refunds/${id}/review`, { method: 'POST', body: JSON.stringify({ approve, reason }) });
+      await load();
+    } finally {
+      setReviewingAction(null);
+    }
   }
 
   return (
@@ -583,8 +638,26 @@ export function AdminRefundsPage() {
               </div>
               {r.status === 'PENDING' && (
                 <div className="flex gap-2">
-                  <button type="button" onClick={() => review(r.id, true)} className="btn-primary px-3 py-1.5 text-xs">Approve via Razorpay</button>
-                  <button type="button" onClick={() => review(r.id, false)} className="btn-secondary px-3 py-1.5 text-xs">Reject</button>
+                  <ActionButton
+                    type="button"
+                    disabled={!!reviewingAction}
+                    loading={reviewingAction === `${r.id}:approve`}
+                    loadingText="Approving..."
+                    onClick={() => review(r.id, true)}
+                    className="btn-primary px-3 py-1.5 text-xs"
+                  >
+                    Approve via Razorpay
+                  </ActionButton>
+                  <ActionButton
+                    type="button"
+                    disabled={!!reviewingAction}
+                    loading={reviewingAction === `${r.id}:reject`}
+                    loadingText="Rejecting..."
+                    onClick={() => review(r.id, false)}
+                    className="btn-secondary px-3 py-1.5 text-xs"
+                  >
+                    Reject
+                  </ActionButton>
                 </div>
               )}
             </div>
@@ -603,6 +676,9 @@ export function AdminCertificatesPage() {
   const [issueForm, setIssueForm] = useState({ student_id: '', track_id: '', early_override: false, reason: '' });
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [issuing, setIssuing] = useState(false);
+  const [savingCfg, setSavingCfg] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
 
   async function load() {
     const [cs, st, tr, c] = await Promise.all([
@@ -622,7 +698,9 @@ export function AdminCertificatesPage() {
 
   async function saveCfg(e: React.FormEvent) {
     e.preventDefault();
+    if (savingCfg) return;
     setErr(''); setMsg('');
+    setSavingCfg(true);
     try {
       await apiRequest('/admin/certificates/config', {
         method: 'PUT',
@@ -636,26 +714,38 @@ export function AdminCertificatesPage() {
       setMsg('Achievement thresholds saved.');
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Save failed');
+    } finally {
+      setSavingCfg(false);
     }
   }
 
   async function issueCert(e: React.FormEvent) {
     e.preventDefault();
+    if (issuing) return;
     setErr(''); setMsg('');
+    setIssuing(true);
     try {
       await apiRequest('/admin/certificates/issue', { method: 'POST', body: JSON.stringify(issueForm) });
       setMsg('Certificate issued with unique CID & QR code.');
       load();
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Issuance failed');
+    } finally {
+      setIssuing(false);
     }
   }
 
   async function revokeCert(id: string) {
+    if (revokingId) return;
     const reason = window.prompt('Enter mandatory revocation reason:');
     if (!reason) return;
-    await apiRequest(`/admin/certificates/${id}/revoke`, { method: 'POST', body: JSON.stringify({ reason }) });
-    load();
+    setRevokingId(id);
+    try {
+      await apiRequest(`/admin/certificates/${id}/revoke`, { method: 'POST', body: JSON.stringify({ reason }) });
+      await load();
+    } finally {
+      setRevokingId(null);
+    }
   }
 
   return (
@@ -678,7 +768,9 @@ export function AdminCertificatesPage() {
             <span>Early / Exceptional Override (requires mandatory reason)</span>
           </label>
           <input placeholder="Issuance / Override reason" className="input-field" value={issueForm.reason} onChange={(e) => setIssueForm({ ...issueForm, reason: e.target.value })} />
-          <button type="submit" className="btn-primary text-xs uppercase">Issue Certificate PDF + QR</button>
+          <ActionButton type="submit" loading={issuing} loadingText="Issuing..." className="btn-primary text-xs uppercase">
+            Issue Certificate PDF + QR
+          </ActionButton>
         </form>
 
         <form onSubmit={saveCfg} className="card-sharp p-6 space-y-3">
@@ -689,7 +781,9 @@ export function AdminCertificatesPage() {
             <div><label>Silver Min %</label><input type="number" className="input-field mt-1" value={cfg.silver_min} onChange={(e) => setCfg({ ...cfg, silver_min: Number(e.target.value) })} /></div>
             <div><label>Bronze Min %</label><input type="number" className="input-field mt-1" value={cfg.bronze_min} onChange={(e) => setCfg({ ...cfg, bronze_min: Number(e.target.value) })} /></div>
           </div>
-          <button type="submit" className="btn-secondary text-xs uppercase">Save Thresholds</button>
+          <ActionButton type="submit" loading={savingCfg} loadingText="Saving..." className="btn-secondary text-xs uppercase">
+            Save Thresholds
+          </ActionButton>
         </form>
       </div>
 
@@ -708,7 +802,15 @@ export function AdminCertificatesPage() {
             <div className="flex gap-2">
               <a href={apiDownloadUrl(`/admin/certificates/${c.id}/download`)} className="btn-secondary px-3 py-1.5 text-xs">PDF</a>
               {c.status === 'VALID' && (
-                <button type="button" onClick={() => revokeCert(c.id)} className="btn-secondary px-3 py-1.5 text-xs text-red-700">Revoke</button>
+                <ActionButton
+                  type="button"
+                  loading={revokingId === c.id}
+                  loadingText="Revoking..."
+                  onClick={() => revokeCert(c.id)}
+                  className="btn-secondary px-3 py-1.5 text-xs text-red-700"
+                >
+                  Revoke
+                </ActionButton>
               )}
             </div>
           </div>
@@ -723,6 +825,7 @@ export function AdminContentPage() {
   const [enquiries, setEnquiries] = useState<Array<{ id: string; full_name: string; email: string; subject: string; message: string; created_at: string }>>([]);
   const [bannerText, setBannerText] = useState('');
   const [msg, setMsg] = useState('');
+  const [savingBanner, setSavingBanner] = useState(false);
 
   async function load() {
     const [c, eq] = await Promise.all([
@@ -738,17 +841,23 @@ export function AdminContentPage() {
 
   async function saveBanner(e: React.FormEvent) {
     e.preventDefault();
-    await apiRequest('/admin/cms', {
-      method: 'PUT',
-      body: JSON.stringify({
-        section_key: 'announcement_banner',
-        title: 'Platform Announcement',
-        is_published: true,
-        content: { enabled: true, badge: 'Admissions Open 2026', text: bannerText },
-      }),
-    });
-    setMsg('Homepage announcement updated.');
-    load();
+    if (savingBanner) return;
+    setSavingBanner(true);
+    try {
+      await apiRequest('/admin/cms', {
+        method: 'PUT',
+        body: JSON.stringify({
+          section_key: 'announcement_banner',
+          title: 'Platform Announcement',
+          is_published: true,
+          content: { enabled: true, badge: 'Admissions Open 2026', text: bannerText },
+        }),
+      });
+      setMsg('Homepage announcement updated.');
+      load();
+    } finally {
+      setSavingBanner(false);
+    }
   }
 
   return (
@@ -758,7 +867,9 @@ export function AdminContentPage() {
       <form onSubmit={saveBanner} className="card-sharp p-6 space-y-3">
         <h2 className="font-heading text-xl font-bold">Homepage Announcement Banner</h2>
         <input className="input-field" value={bannerText} onChange={(e) => setBannerText(e.target.value)} />
-        <button type="submit" className="btn-primary text-xs uppercase">Publish Announcement</button>
+        <ActionButton type="submit" loading={savingBanner} loadingText="Publishing..." className="btn-primary text-xs uppercase">
+          Publish Announcement
+        </ActionButton>
       </form>
       <div className="card-sharp p-6 space-y-3">
         <h2 className="font-heading text-xl font-bold">Public Contact Enquiries ({enquiries.length})</h2>
@@ -778,6 +889,7 @@ export function AdminPoliciesPage() {
   const [policies, setPolicies] = useState<PolicyVersion[]>([]);
   const [form, setForm] = useState({ policy_type: 'REFUND_POLICY', version: 'v1.1', content_markdown: '' });
   const [msg, setMsg] = useState('');
+  const [publishing, setPublishing] = useState(false);
 
   async function load() {
     const d = await apiRequest<PolicyVersion[]>('/public/policies');
@@ -787,9 +899,15 @@ export function AdminPoliciesPage() {
 
   async function publish(e: React.FormEvent) {
     e.preventDefault();
-    await apiRequest('/admin/policies', { method: 'PUT', body: JSON.stringify(form) });
-    setMsg('New legal policy version published.');
-    load();
+    if (publishing) return;
+    setPublishing(true);
+    try {
+      await apiRequest('/admin/policies', { method: 'PUT', body: JSON.stringify(form) });
+      setMsg('New legal policy version published.');
+      load();
+    } finally {
+      setPublishing(false);
+    }
   }
 
   return (
@@ -808,7 +926,9 @@ export function AdminPoliciesPage() {
           <input required placeholder="Version (e.g. v1.1)" className="input-field" value={form.version} onChange={(e) => setForm({ ...form, version: e.target.value })} />
         </div>
         <textarea required rows={4} placeholder="Policy markdown content..." className="input-field" value={form.content_markdown} onChange={(e) => setForm({ ...form, content_markdown: e.target.value })} />
-        <button type="submit" className="btn-primary text-xs uppercase">Publish Policy Version</button>
+        <ActionButton type="submit" loading={publishing} loadingText="Publishing..." className="btn-primary text-xs uppercase">
+          Publish Policy Version
+        </ActionButton>
       </form>
       <div className="space-y-3">
         {policies.map((p) => (
@@ -876,15 +996,27 @@ export function AdminAuditLogsPage() {
 export function AdminSettingsPage() {
   const { user, logoutAll } = useAuth();
   const [requests, setRequests] = useState<Array<{ id: string; user_id: string; request_type: string; details: string; status: string }>>([]);
+  const [loggingOut, setLoggingOut] = useState(false);
   useEffect(() => {
     apiRequest<typeof requests>('/admin/data-requests').then((d) => setRequests(d || []));
   }, []);
+  async function handleLogoutAll() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logoutAll();
+    } finally {
+      setLoggingOut(false);
+    }
+  }
   return (
     <div className="space-y-6">
       <h1 className="font-heading text-3xl font-bold">System & Compliance Settings</h1>
       <div className="card-sharp p-6 space-y-3 text-sm">
         <p><strong>Administrator:</strong> {user?.email}</p>
-        <button type="button" onClick={logoutAll} className="btn-secondary text-xs uppercase">Revoke All Admin Sessions</button>
+        <ActionButton type="button" loading={loggingOut} loadingText="Revoking..." onClick={handleLogoutAll} className="btn-secondary text-xs uppercase">
+          Revoke All Admin Sessions
+        </ActionButton>
       </div>
       <div className="card-sharp p-6 space-y-3">
         <h2 className="font-heading text-xl font-bold">User Data Access / Deletion Requests ({requests.length})</h2>

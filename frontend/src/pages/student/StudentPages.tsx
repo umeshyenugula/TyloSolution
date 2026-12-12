@@ -8,7 +8,7 @@ import {
   StudentProfile, TrackApplication, User,
 } from '../../types';
 import { formatCurrencyINR, formatDateIST, formatDateTimeIST } from '../../utils/format';
-import { EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
+import { ActionButton, EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
 
 export function StudentOverviewPage() {
   const { displayName } = useAuth();
@@ -119,6 +119,8 @@ export function StudentProfilePage() {
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [uploadingKind, setUploadingKind] = useState<'resume' | 'photo' | null>(null);
 
   async function load() {
     setLoading(true);
@@ -137,9 +139,10 @@ export function StudentProfilePage() {
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (!profile) return;
+    if (!profile || saving) return;
     setErr('');
     setMsg('');
+    setSaving(true);
     try {
       const updated = await apiRequest<StudentProfile>('/students/me', {
         method: 'PATCH',
@@ -149,13 +152,16 @@ export function StudentProfilePage() {
       setMsg('Profile updated successfully.');
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Update failed');
+    } finally {
+      setSaving(false);
     }
   }
 
   async function uploadFile(kind: 'resume' | 'photo', file: File | null) {
-    if (!file) return;
+    if (!file || uploadingKind) return;
     setErr('');
     setMsg('');
+    setUploadingKind(kind);
     const fd = new FormData();
     fd.append('kind', kind);
     fd.append('file', file);
@@ -165,6 +171,8 @@ export function StudentProfilePage() {
       await load();
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Upload failed');
+    } finally {
+      setUploadingKind(null);
     }
   }
 
@@ -191,7 +199,9 @@ export function StudentProfilePage() {
           <div><label className="text-xs font-semibold uppercase block mb-1">GitHub URL</label><input className="input-field" value={profile.github_url || ''} onChange={(e) => setProfile({ ...profile, github_url: e.target.value })} /></div>
         </div>
         <div><label className="text-xs font-semibold uppercase block mb-1">Bio</label><textarea rows={3} className="input-field" value={profile.bio || ''} onChange={(e) => setProfile({ ...profile, bio: e.target.value })} /></div>
-        <button type="submit" className="btn-primary text-xs uppercase">Save Profile Changes</button>
+        <ActionButton type="submit" loading={saving} loadingText="Saving..." className="btn-primary text-xs uppercase">
+          Save Profile Changes
+        </ActionButton>
       </form>
 
       <div className="card-sharp p-6 grid gap-6 sm:grid-cols-2">
@@ -249,6 +259,7 @@ export function StudentApplicationsPage() {
   const [acceptPolicy, setAcceptPolicy] = useState(false);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
+  const [checkoutBusy, setCheckoutBusy] = useState(false);
 
   async function load() {
     setLoading(true);
@@ -271,8 +282,9 @@ export function StudentApplicationsPage() {
 
   async function startCheckout(e: React.FormEvent) {
     e.preventDefault();
-    if (!payingApp) return;
+    if (!payingApp || checkoutBusy) return;
     setErr('');
+    setCheckoutBusy(true);
     try {
       const res = await apiRequest<{ order: { id: string; razorpay_order_id: string; amount_paise: number; currency: string }; razorpay_key_id: string; test_mode: boolean }>('/payments/orders', {
         method: 'POST',
@@ -329,6 +341,8 @@ export function StudentApplicationsPage() {
       }
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Checkout failed');
+    } finally {
+      setCheckoutBusy(false);
     }
   }
 
@@ -353,7 +367,9 @@ export function StudentApplicationsPage() {
             <span>I accept the Enrollment Terms, Privacy Policy, Cancellation Rules, and Refund Policy.</span>
           </label>
           <div className="flex gap-3">
-            <button type="submit" className="btn-primary text-xs uppercase">Proceed to Razorpay Checkout</button>
+            <ActionButton type="submit" loading={checkoutBusy} loadingText="Starting Checkout..." className="btn-primary text-xs uppercase">
+              Proceed to Razorpay Checkout
+            </ActionButton>
             <button type="button" onClick={() => setPayingApp(null)} className="btn-secondary text-xs uppercase">Cancel</button>
           </div>
         </form>

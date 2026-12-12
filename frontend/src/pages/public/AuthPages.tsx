@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
-import { BrandLogo, ErrorBanner } from '../../components/UI';
+import { ActionButton, BrandLogo, ErrorBanner } from '../../components/UI';
 
 export function LoginPage({ portal }: { portal: 'STUDENT' | 'EVALUATOR' | 'ADMIN' }) {
   const [email, setEmail] = useState('');
@@ -66,9 +66,9 @@ export function LoginPage({ portal }: { portal: 'STUDENT' | 'EVALUATOR' | 'ADMIN
             <label className="block text-xs font-semibold uppercase tracking-wider mb-1">Password</label>
             <input required type="password" className="input-field" value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
-          <button type="submit" disabled={loading} className="btn-primary w-full uppercase tracking-wider text-xs py-3">
-            {loading ? 'Signing In...' : 'Sign In'}
-          </button>
+          <ActionButton type="submit" loading={loading} loadingText="Signing In..." className="btn-primary w-full uppercase tracking-wider text-xs py-3">
+            Sign In
+          </ActionButton>
         </form>
 
         <div className="mt-6 flex flex-wrap justify-between gap-2 border-t border-charcoal/10 pt-4 text-xs dark:border-charcoal-border">
@@ -111,9 +111,11 @@ export function StudentRegisterPage() {
   const [successMsg, setSuccessMsg] = useState('');
   const [resendMsg, setResendMsg] = useState('');
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setError('');
     setLoading(true);
     try {
@@ -130,7 +132,9 @@ export function StudentRegisterPage() {
   }
 
   async function resendEmail() {
+    if (resending) return;
     setResendMsg('');
+    setResending(true);
     try {
       await apiRequest('/auth/resend-verification', {
         method: 'POST',
@@ -139,6 +143,8 @@ export function StudentRegisterPage() {
       setResendMsg('A new verification email has been dispatched.');
     } catch (err) {
       setResendMsg(err instanceof Error ? err.message : 'Failed to resend email');
+    } finally {
+      setResending(false);
     }
   }
 
@@ -158,9 +164,9 @@ export function StudentRegisterPage() {
               <Link to="/student/login" className="btn-primary text-xs uppercase tracking-wider">
                 Proceed to Student Login
               </Link>
-              <button type="button" onClick={resendEmail} className="btn-secondary text-xs uppercase tracking-wider">
+              <ActionButton type="button" loading={resending} loadingText="Resending..." onClick={resendEmail} className="btn-secondary text-xs uppercase tracking-wider">
                 Resend Verification Email
-              </button>
+              </ActionButton>
             </div>
           </div>
         ) : (
@@ -241,9 +247,9 @@ export function StudentRegisterPage() {
               </label>
             </div>
 
-            <button type="submit" disabled={loading} className="btn-primary w-full uppercase tracking-wider text-xs py-3">
-              {loading ? 'Creating Account...' : 'Register Student Account'}
-            </button>
+            <ActionButton type="submit" loading={loading} loadingText="Creating Account..." className="btn-primary w-full uppercase tracking-wider text-xs py-3">
+              Register Student Account
+            </ActionButton>
           </form>
         )}
       </div>
@@ -257,14 +263,18 @@ export function VerifyEmailPage() {
   const [token, setToken] = useState(initialToken);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [loading, setLoading] = useState(false);
 
   async function verifyToken(tok: string) {
     setErr('');
+    setLoading(true);
     try {
       await apiRequest('/auth/verify-email', { method: 'POST', body: JSON.stringify({ token: tok }) });
       setMsg('Email verified! Your student account is now active.');
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Verification failed');
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -292,7 +302,9 @@ export function VerifyEmailPage() {
         ) : (
           <form onSubmit={verify} className="space-y-4">
             <input required placeholder="Verification token" className="input-field" value={token} onChange={(e) => setToken(e.target.value)} />
-            <button type="submit" className="btn-primary w-full text-xs uppercase">Verify Email</button>
+            <ActionButton type="submit" loading={loading} loadingText="Verifying..." className="btn-primary w-full text-xs uppercase">
+              Verify Email
+            </ActionButton>
           </form>
         )}
       </div>
@@ -332,9 +344,9 @@ export function ForgotPasswordPage() {
         {msg && <p className="text-sm text-emerald-700 dark:text-emerald-300">{msg}</p>}
         <form onSubmit={submit} className="space-y-4">
           <input required type="email" placeholder="Registered email" className="input-field" value={email} onChange={(e) => setEmail(e.target.value)} />
-          <button type="submit" disabled={loading} className="btn-primary w-full text-xs uppercase">
-            {loading ? 'Sending...' : 'Send Reset Link'}
-          </button>
+          <ActionButton type="submit" loading={loading} loadingText="Sending..." className="btn-primary w-full text-xs uppercase">
+            Send Reset Link
+          </ActionButton>
         </form>
       </div>
     </div>
@@ -348,10 +360,13 @@ export function ResetPasswordPage({ mode = 'reset' }: { mode?: 'reset' | 'invite
   const [confirm, setConfirm] = useState('');
   const [err, setErr] = useState('');
   const [done, setDone] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setErr('');
+    setLoading(true);
     try {
       const path = mode === 'invite' ? '/auth/invitations/accept' : '/auth/reset-password';
       await apiRequest(path, {
@@ -361,6 +376,8 @@ export function ResetPasswordPage({ mode = 'reset' }: { mode?: 'reset' | 'invite
       setDone(true);
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Operation failed');
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -385,9 +402,9 @@ export function ResetPasswordPage({ mode = 'reset' }: { mode?: 'reset' | 'invite
             <input required placeholder="Token" className="input-field" value={token} onChange={(e) => setToken(e.target.value)} />
             <input required type="password" placeholder="New strong password" className="input-field" value={password} onChange={(e) => setPassword(e.target.value)} />
             <input required type="password" placeholder="Confirm password" className="input-field" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
-            <button type="submit" className="btn-primary w-full text-xs uppercase">
+            <ActionButton type="submit" loading={loading} loadingText={mode === 'invite' ? 'Activating...' : 'Resetting...'} className="btn-primary w-full text-xs uppercase">
               {mode === 'invite' ? 'Activate Account' : 'Reset Password'}
-            </button>
+            </ActionButton>
           </form>
         )}
       </div>

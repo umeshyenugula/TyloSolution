@@ -10,7 +10,7 @@ import {
   CourseModule, ModuleProgress, PaymentComplaint, PaymentDetail, RefundRequestItem, ScoreSummary, TrackApplication,
 } from '../../types';
 import { formatCurrencyINR, formatDateIST, formatDateTimeIST } from '../../utils/format';
-import { EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
+import { ActionButton, EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
 import { ModuleContentRenderer } from '../../components/ModuleContentEditor';
 
 export function StudentInternshipsPage() {
@@ -66,6 +66,8 @@ export function StudentModulesPage() {
   const [activeModule, setActiveModule] = useState<CourseModule | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
+  const [openingModId, setOpeningModId] = useState<string | null>(null);
+  const [completingModId, setCompletingModId] = useState<string | null>(null);
 
   useEffect(() => {
     apiRequest<Array<{ track: { id: string; title: string } }>>('/students/me/internships')
@@ -89,23 +91,31 @@ export function StudentModulesPage() {
   }, [selectedTrack]);
 
   async function openModule(modID: string) {
+    if (openingModId) return;
     setErr('');
+    setOpeningModId(modID);
     try {
       const res = await apiRequest<{ module: CourseModule }>(`/modules/${modID}/access`, { method: 'POST' });
       setActiveModule(res.module);
       await loadModules(selectedTrack);
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Unable to open module');
+    } finally {
+      setOpeningModId(null);
     }
   }
 
   async function markComplete(modID: string) {
+    if (completingModId) return;
     setErr('');
+    setCompletingModId(modID);
     try {
       await apiRequest(`/modules/${modID}/complete`, { method: 'POST' });
       await loadModules(selectedTrack);
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Unable to complete module');
+    } finally {
+      setCompletingModId(null);
     }
   }
 
@@ -138,13 +148,26 @@ export function StudentModulesPage() {
                 </div>
                 <p className="text-sm text-charcoal/80 dark:text-white/80">{module.description}</p>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={locked} onClick={() => openModule(module.id)} className="btn-secondary text-xs uppercase">
+                  <ActionButton
+                    type="button"
+                    disabled={locked}
+                    loading={openingModId === module.id}
+                    loadingText="Opening..."
+                    onClick={() => openModule(module.id)}
+                    className="btn-secondary text-xs uppercase"
+                  >
                     {locked ? <><Lock className="h-3.5 w-3.5" /> Prerequisite Required</> : 'Open Module'}
-                  </button>
+                  </ActionButton>
                   {!locked && progress?.status !== 'COMPLETED' && (
-                    <button type="button" onClick={() => markComplete(module.id)} className="btn-primary text-xs uppercase">
+                    <ActionButton
+                      type="button"
+                      loading={completingModId === module.id}
+                      loadingText="Saving..."
+                      onClick={() => markComplete(module.id)}
+                      className="btn-primary text-xs uppercase"
+                    >
                       <CheckCircle2 className="h-3.5 w-3.5" /> Mark Completed
-                    </button>
+                    </ActionButton>
                   )}
                 </div>
               </div>
@@ -203,6 +226,7 @@ export function StudentAssignmentsPage() {
   const [fileMap, setFileMap] = useState<Record<string, File | null>>({});
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
+  const [submittingId, setSubmittingId] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -218,8 +242,10 @@ export function StudentAssignmentsPage() {
   }, []);
 
   async function submitWork(assignmentID: string) {
+    if (submittingId) return;
     setErr('');
     setMsg('');
+    setSubmittingId(assignmentID);
     const fd = new FormData();
     fd.append('description', descMap[assignmentID] || '');
     fd.append('submission_url', urlMap[assignmentID] || '');
@@ -232,6 +258,8 @@ export function StudentAssignmentsPage() {
       await load();
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Submission failed');
+    } finally {
+      setSubmittingId(null);
     }
   }
 
@@ -308,9 +336,15 @@ export function StudentAssignmentsPage() {
                       className="text-xs self-center"
                     />
                   </div>
-                  <button type="button" onClick={() => submitWork(assignment.id)} className="btn-primary text-xs uppercase">
+                  <ActionButton
+                    type="button"
+                    loading={submittingId === assignment.id}
+                    loadingText="Uploading..."
+                    onClick={() => submitWork(assignment.id)}
+                    className="btn-primary text-xs uppercase"
+                  >
                     <Upload className="h-3.5 w-3.5" /> {subs.length > 0 ? 'Submit New Version' : 'Submit Assignment'}
-                  </button>
+                  </ActionButton>
                 </div>
               )}
             </div>
@@ -701,9 +735,9 @@ export function StudentPaymentsPage() {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={submitting} className="btn-primary text-xs uppercase">
-              {submitting ? 'Submitting...' : 'Submit Payment Complaint'}
-            </button>
+            <ActionButton type="submit" loading={submitting} loadingText="Submitting..." className="btn-primary text-xs uppercase">
+              Submit Payment Complaint
+            </ActionButton>
             <button type="button" onClick={() => setShowComplaintForm(false)} className="btn-secondary text-xs uppercase">
               Cancel
             </button>
@@ -716,7 +750,9 @@ export function StudentPaymentsPage() {
           <h2 className="font-heading text-lg font-bold">Request Refund</h2>
           <textarea required rows={2} placeholder="Reason for refund request..." className="input-field" value={reason} onChange={(e) => setReason(e.target.value)} />
           <div className="flex gap-2">
-            <button type="submit" disabled={submitting} className="btn-primary text-xs uppercase">Submit Refund Request</button>
+            <ActionButton type="submit" loading={submitting} loadingText="Submitting..." className="btn-primary text-xs uppercase">
+              Submit Refund Request
+            </ActionButton>
             <button type="button" onClick={() => setRefundTx(null)} className="btn-secondary text-xs uppercase">Cancel</button>
           </div>
         </form>
@@ -983,12 +1019,30 @@ export function StudentSettingsPage() {
   const [reqType, setReqType] = useState('ACCESS');
   const [details, setDetails] = useState('');
   const [msg, setMsg] = useState('');
+  const [submittingReq, setSubmittingReq] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  async function handleLogoutAll() {
+    if (loggingOut) return;
+    setLoggingOut(true);
+    try {
+      await logoutAll();
+    } finally {
+      setLoggingOut(false);
+    }
+  }
 
   async function submitPrivacyReq(e: React.FormEvent) {
     e.preventDefault();
-    await apiRequest('/legal/data-requests', { method: 'POST', body: JSON.stringify({ request_type: reqType, details }) });
-    setMsg('Your data protection request has been recorded.');
-    setDetails('');
+    if (submittingReq) return;
+    setSubmittingReq(true);
+    try {
+      await apiRequest('/legal/data-requests', { method: 'POST', body: JSON.stringify({ request_type: reqType, details }) });
+      setMsg('Your data protection request has been recorded.');
+      setDetails('');
+    } finally {
+      setSubmittingReq(false);
+    }
   }
 
   return (
@@ -997,7 +1051,9 @@ export function StudentSettingsPage() {
       <div className="card-sharp p-6 space-y-3">
         <h2 className="font-heading text-xl font-bold">Session Security</h2>
         <p className="text-sm text-charcoal/75 dark:text-white/75">Revoke all active sessions across every browser and device.</p>
-        <button type="button" onClick={logoutAll} className="btn-secondary text-xs uppercase">Log Out All Devices</button>
+        <ActionButton type="button" loading={loggingOut} loadingText="Logging out..." onClick={handleLogoutAll} className="btn-secondary text-xs uppercase">
+          Log Out All Devices
+        </ActionButton>
       </div>
       <form onSubmit={submitPrivacyReq} className="card-sharp p-6 space-y-4">
         <h2 className="font-heading text-xl font-bold">Data Access, Correction & Deletion Requests</h2>
@@ -1008,7 +1064,9 @@ export function StudentSettingsPage() {
           <option value="DELETION">Account Deletion / Anonymization Request</option>
         </select>
         <textarea required rows={3} placeholder="Describe your request..." className="input-field" value={details} onChange={(e) => setDetails(e.target.value)} />
-        <button type="submit" className="btn-primary text-xs uppercase">Submit Privacy Request</button>
+        <ActionButton type="submit" loading={submittingReq} loadingText="Submitting..." className="btn-primary text-xs uppercase">
+          Submit Privacy Request
+        </ActionButton>
       </form>
     </div>
   );

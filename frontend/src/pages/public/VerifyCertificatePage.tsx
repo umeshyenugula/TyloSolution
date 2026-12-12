@@ -4,7 +4,7 @@ import { Award, Download, Search, ShieldAlert, ShieldCheck, XCircle } from 'luci
 import { apiDownloadUrl, apiRequest } from '../../services/api';
 import { PublicCertificateView } from '../../types';
 import { formatDateIST } from '../../utils/format';
-import { StatusBadge } from '../../components/UI';
+import { ActionButton, StatusBadge } from '../../components/UI';
 
 export function VerifyCertificatePage() {
   const { cid: routeCid } = useParams<{ cid?: string }>();
@@ -69,9 +69,9 @@ export function VerifyCertificatePage() {
             onChange={(e) => setCidInput(e.target.value)}
           />
         </div>
-        <button type="submit" disabled={loading} className="btn-primary px-8">
-          {loading ? 'Verifying...' : 'Verify CID'}
-        </button>
+        <ActionButton type="submit" loading={loading} loadingText="Verifying..." className="btn-primary px-8">
+          Verify CID
+        </ActionButton>
       </form>
 
       {result && (

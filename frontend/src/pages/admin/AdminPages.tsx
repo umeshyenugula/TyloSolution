@@ -4,7 +4,7 @@ import {
   Assignment, CourseModule, InternshipTrack, TrackApplication,
 } from '../../types';
 import { formatCurrencyINR, formatDateIST, formatDateTimeIST } from '../../utils/format';
-import { EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
+import { ActionButton, EmptyPanel, ErrorBanner, LoadingPanel, StatusBadge } from '../../components/UI';
 import { ModuleContentEditor } from '../../components/ModuleContentEditor';
 
 export function AdminOverviewPage() {
@@ -50,6 +50,7 @@ export function AdminTracksPage() {
     prerequisites: 'Programming basics', payment_policy: 'PAYMENT_BEFORE_REVIEW', status: 'PUBLISHED', is_featured: true,
   });
   const [submitting, setSubmitting] = useState(false);
+  const [busyTrackAction, setBusyTrackAction] = useState<string | null>(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
 
@@ -101,8 +102,14 @@ export function AdminTracksPage() {
   }
 
   async function setStatus(id: string, status: string) {
-    await apiRequest(`/admin/internships/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
-    load();
+    if (busyTrackAction) return;
+    setBusyTrackAction(`${id}:${status}`);
+    try {
+      await apiRequest(`/admin/internships/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      await load();
+    } finally {
+      setBusyTrackAction(null);
+    }
   }
 
   if (loading) return <LoadingPanel />;
@@ -127,9 +134,9 @@ export function AdminTracksPage() {
         </div>
         <input required placeholder="Short summary" className="input-field" value={form.short_description} onChange={(e) => setForm({ ...form, short_description: e.target.value })} />
         <textarea required rows={2} placeholder="Detailed description" className="input-field" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-        <button type="submit" disabled={submitting} className="btn-primary text-xs uppercase">
-          {submitting ? 'Creating Track...' : 'Create Track'}
-        </button>
+        <ActionButton type="submit" loading={submitting} loadingText="Creating Track..." className="btn-primary text-xs uppercase">
+          Create Track
+        </ActionButton>
       </form>
 
       <div className="space-y-3">
@@ -143,9 +150,40 @@ export function AdminTracksPage() {
               <p className="text-xs text-charcoal/70 dark:text-white/70">{tr.domain} • {formatCurrencyINR(tr.enrollment_price_paise)} • {tr.duration_label}</p>
             </div>
             <div className="flex gap-2">
-              {tr.status !== 'PUBLISHED' && <button type="button" onClick={() => setStatus(tr.id, 'PUBLISHED')} className="btn-primary px-3 py-1.5 text-xs">Publish</button>}
-              {tr.status === 'PUBLISHED' && <button type="button" onClick={() => setStatus(tr.id, 'DRAFT')} className="btn-secondary px-3 py-1.5 text-xs">Unpublish</button>}
-              <button type="button" onClick={() => setStatus(tr.id, 'ARCHIVED')} className="btn-secondary px-3 py-1.5 text-xs">Archive</button>
+              {tr.status !== 'PUBLISHED' && (
+                <ActionButton
+                  type="button"
+                  disabled={!!busyTrackAction}
+                  loading={busyTrackAction === `${tr.id}:PUBLISHED`}
+                  loadingText="Publishing..."
+                  onClick={() => setStatus(tr.id, 'PUBLISHED')}
+                  className="btn-primary px-3 py-1.5 text-xs"
+                >
+                  Publish
+                </ActionButton>
+              )}
+              {tr.status === 'PUBLISHED' && (
+                <ActionButton
+                  type="button"
+                  disabled={!!busyTrackAction}
+                  loading={busyTrackAction === `${tr.id}:DRAFT`}
+                  loadingText="Updating..."
+                  onClick={() => setStatus(tr.id, 'DRAFT')}
+                  className="btn-secondary px-3 py-1.5 text-xs"
+                >
+                  Unpublish
+                </ActionButton>
+              )}
+              <ActionButton
+                type="button"
+                disabled={!!busyTrackAction}
+                loading={busyTrackAction === `${tr.id}:ARCHIVED`}
+                loadingText="Archiving..."
+                onClick={() => setStatus(tr.id, 'ARCHIVED')}
+                className="btn-secondary px-3 py-1.5 text-xs"
+              >
+                Archive
+              </ActionButton>
             </div>
           </div>
         ))}
@@ -273,9 +311,9 @@ export function AdminModulesPage() {
         </div>
         <textarea required rows={2} placeholder="Short module summary" className="input-field" value={desc} onChange={(e) => setDesc(e.target.value)} />
         <ModuleContentEditor value={contentHtml} onChange={setContentHtml} />
-        <button type="submit" disabled={submitting} className="btn-primary text-xs uppercase">
-          {submitting ? 'Saving Module...' : editingId ? 'Update Module Content' : 'Create Module'}
-        </button>
+        <ActionButton type="submit" loading={submitting} loadingText="Saving Module..." className="btn-primary text-xs uppercase">
+          {editingId ? 'Update Module Content' : 'Create Module'}
+        </ActionButton>
       </form>
       <div className="space-y-2">
         {modules.map((m) => (
@@ -301,6 +339,7 @@ export function AdminAssignmentsPage() {
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [form, setForm] = useState({ title: '', description: '', instructions: '', max_marks: 100, passing_marks: 40 });
   const [msg, setMsg] = useState('');
+  const [creatingAssign, setCreatingAssign] = useState(false);
 
   useEffect(() => {
     apiRequest<InternshipTrack[]>('/admin/internships').then((d) => {
@@ -318,20 +357,26 @@ export function AdminAssignmentsPage() {
 
   async function createAssign(e: React.FormEvent) {
     e.preventDefault();
-    await apiRequest(`/admin/tracks/${trackId}/assignments`, {
-      method: 'POST',
-      body: JSON.stringify({
-        ...form,
-        assignment_number: assignments.length + 1,
-        max_marks: Number(form.max_marks),
-        passing_marks: Number(form.passing_marks),
-        allow_resubmission: true,
-        is_mandatory: true,
-      }),
-    });
-    setForm({ title: '', description: '', instructions: '', max_marks: 100, passing_marks: 40 });
-    setMsg('Assignment created.');
-    loadAssigns(trackId);
+    if (creatingAssign) return;
+    setCreatingAssign(true);
+    try {
+      await apiRequest(`/admin/tracks/${trackId}/assignments`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          assignment_number: assignments.length + 1,
+          max_marks: Number(form.max_marks),
+          passing_marks: Number(form.passing_marks),
+          allow_resubmission: true,
+          is_mandatory: true,
+        }),
+      });
+      setForm({ title: '', description: '', instructions: '', max_marks: 100, passing_marks: 40 });
+      setMsg('Assignment created.');
+      loadAssigns(trackId);
+    } finally {
+      setCreatingAssign(false);
+    }
   }
 
   return (
@@ -352,7 +397,9 @@ export function AdminAssignmentsPage() {
         </div>
         <input required placeholder="Description" className="input-field" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
         <textarea required rows={2} placeholder="Submission instructions" className="input-field" value={form.instructions} onChange={(e) => setForm({ ...form, instructions: e.target.value })} />
-        <button type="submit" className="btn-primary text-xs uppercase">Create Assignment</button>
+        <ActionButton type="submit" loading={creatingAssign} loadingText="Creating..." className="btn-primary text-xs uppercase">
+          Create Assignment
+        </ActionButton>
       </form>
       <div className="space-y-2">
         {assignments.map((a) => (
@@ -371,6 +418,7 @@ export function AdminApplicationsPage() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
+  const [busyAppAction, setBusyAppAction] = useState<string | null>(null);
 
   async function load() {
     setLoading(true);
@@ -384,7 +432,9 @@ export function AdminApplicationsPage() {
   useEffect(() => { load(); }, []);
 
   async function accept(id: string, exempt = false) {
+    if (busyAppAction) return;
     setErr(''); setMsg('');
+    setBusyAppAction(`${id}:${exempt ? 'exempt' : 'accept'}`);
     try {
       await apiRequest(`/admin/applications/${id}/accept`, {
         method: 'POST',
@@ -398,19 +448,25 @@ export function AdminApplicationsPage() {
       load();
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Accept failed');
+    } finally {
+      setBusyAppAction(null);
     }
   }
 
   async function reject(id: string) {
+    if (busyAppAction) return;
     const reason = window.prompt('Enter mandatory rejection reason:');
     if (!reason) return;
     setErr(''); setMsg('');
+    setBusyAppAction(`${id}:reject`);
     try {
       await apiRequest(`/admin/applications/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) });
       setMsg('Application rejected.');
       load();
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Reject failed');
+    } finally {
+      setBusyAppAction(null);
     }
   }
 
@@ -434,12 +490,39 @@ export function AdminApplicationsPage() {
               <div className="flex flex-wrap gap-2">
                 {app.status !== 'ACCEPTED' && (
                   <>
-                    <button type="button" onClick={() => accept(app.id, false)} className="btn-primary px-3 py-1.5 text-xs">Accept & Issue Offer</button>
-                    <button type="button" onClick={() => accept(app.id, true)} className="btn-secondary px-3 py-1.5 text-xs">Accept (Fee Exempt)</button>
+                    <ActionButton
+                      type="button"
+                      disabled={!!busyAppAction}
+                      loading={busyAppAction === `${app.id}:accept`}
+                      loadingText="Accepting..."
+                      onClick={() => accept(app.id, false)}
+                      className="btn-primary px-3 py-1.5 text-xs"
+                    >
+                      Accept & Issue Offer
+                    </ActionButton>
+                    <ActionButton
+                      type="button"
+                      disabled={!!busyAppAction}
+                      loading={busyAppAction === `${app.id}:exempt`}
+                      loadingText="Accepting..."
+                      onClick={() => accept(app.id, true)}
+                      className="btn-secondary px-3 py-1.5 text-xs"
+                    >
+                      Accept (Fee Exempt)
+                    </ActionButton>
                   </>
                 )}
                 {app.status !== 'REJECTED' && app.status !== 'ACCEPTED' && (
-                  <button type="button" onClick={() => reject(app.id)} className="btn-secondary px-3 py-1.5 text-xs text-red-700">Reject</button>
+                  <ActionButton
+                    type="button"
+                    disabled={!!busyAppAction}
+                    loading={busyAppAction === `${app.id}:reject`}
+                    loadingText="Rejecting..."
+                    onClick={() => reject(app.id)}
+                    className="btn-secondary px-3 py-1.5 text-xs text-red-700"
+                  >
+                    Reject
+                  </ActionButton>
                 )}
               </div>
             </div>
@@ -460,6 +543,9 @@ export function AdminEvaluatorsPage() {
   const [emailWarning, setEmailWarning] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [creatingEval, setCreatingEval] = useState(false);
+  const [assigningTrack, setAssigningTrack] = useState(false);
+  const [resendingId, setResendingId] = useState<string | null>(null);
 
   async function load() {
     const [evs, trs] = await Promise.all([
@@ -475,7 +561,9 @@ export function AdminEvaluatorsPage() {
 
   async function createEval(e: React.FormEvent) {
     e.preventDefault();
+    if (creatingEval) return;
     setErr(''); setMsg(''); setEmailWarning(''); setInviteToken(''); setInviteURL('');
+    setCreatingEval(true);
     try {
       const res = await apiRequest<{ invitation_token?: string; invite_url?: string; email_sent?: boolean; email_error?: string }>('/admin/evaluators', { method: 'POST', body: JSON.stringify(form) });
       if (res?.email_sent === false) {
@@ -489,11 +577,15 @@ export function AdminEvaluatorsPage() {
       load();
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Failed');
+    } finally {
+      setCreatingEval(false);
     }
   }
 
   async function resendInvite(id: string) {
+    if (resendingId) return;
     setErr(''); setMsg(''); setEmailWarning(''); setInviteToken(''); setInviteURL('');
+    setResendingId(id);
     try {
       const res = await apiRequest<{ invitation_token?: string; invite_url?: string; email_sent?: boolean; email_error?: string }>(`/admin/evaluators/${id}/resend-invite`, { method: 'POST' });
       if (res?.email_sent === false) {
@@ -505,12 +597,16 @@ export function AdminEvaluatorsPage() {
       if (res?.invite_url) setInviteURL(res.invite_url);
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Resend failed');
+    } finally {
+      setResendingId(null);
     }
   }
 
   async function assignTrack(e: React.FormEvent) {
     e.preventDefault();
+    if (assigningTrack) return;
     setErr(''); setMsg('');
+    setAssigningTrack(true);
     try {
       await apiRequest(`/admin/evaluators/${assign.evaluator_id}/tracks`, {
         method: 'POST',
@@ -520,6 +616,8 @@ export function AdminEvaluatorsPage() {
       load();
     } catch (error) {
       setErr(error instanceof Error ? error.message : 'Assignment failed');
+    } finally {
+      setAssigningTrack(false);
     }
   }
 
@@ -554,7 +652,9 @@ export function AdminEvaluatorsPage() {
           <input required placeholder="Full Name" className="input-field" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
           <input required type="email" placeholder="Official Email" className="input-field" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           <input placeholder="Designation" className="input-field" value={form.designation} onChange={(e) => setForm({ ...form, designation: e.target.value })} />
-          <button type="submit" className="btn-primary text-xs uppercase">Create & Send Invite</button>
+          <ActionButton type="submit" loading={creatingEval} loadingText="Provisioning..." className="btn-primary text-xs uppercase">
+            Create & Send Invite
+          </ActionButton>
         </form>
 
         <form onSubmit={assignTrack} className="card-sharp p-6 space-y-3">
@@ -569,7 +669,9 @@ export function AdminEvaluatorsPage() {
             <input type="checkbox" checked={assign.can_edit_content} onChange={(e) => setAssign({ ...assign, can_edit_content: e.target.checked })} />
             <span>Grant course content editing permission</span>
           </label>
-          <button type="submit" className="btn-primary text-xs uppercase">Assign Track</button>
+          <ActionButton type="submit" loading={assigningTrack} loadingText="Assigning..." className="btn-primary text-xs uppercase">
+            Assign Track
+          </ActionButton>
         </form>
       </div>
 
@@ -582,9 +684,15 @@ export function AdminEvaluatorsPage() {
             </div>
             <div className="flex items-center gap-2">
               {ev.user.account_status === 'PENDING_VERIFICATION' && (
-                <button type="button" onClick={() => resendInvite(ev.user.id)} className="btn-secondary px-3 py-1 text-xs">
+                <ActionButton
+                  type="button"
+                  loading={resendingId === ev.user.id}
+                  loadingText="Sending..."
+                  onClick={() => resendInvite(ev.user.id)}
+                  className="btn-secondary px-3 py-1 text-xs"
+                >
                   Resend Invite
-                </button>
+                </ActionButton>
               )}
               <StatusBadge status={ev.user.account_status} />
             </div>

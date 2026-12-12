@@ -6,7 +6,7 @@ import { CMSContent, InternshipTrack } from '../../types';
 import { formatCurrencyINR, formatDateIST } from '../../utils/format';
 import { AmbientCanvas } from '../../components/AmbientCanvas';
 import { RevealSection, ScrollScrubText } from '../../components/MotionPrimitives';
-import { ErrorBanner } from '../../components/UI';
+import { ActionButton, ErrorBanner } from '../../components/UI';
 
 const SYNC_STAGES = [
   {
@@ -527,9 +527,9 @@ export function HomePage() {
               <label className="block eyebrow-mono mb-1.5">Message *</label>
               <textarea required rows={4} className="input-field" value={contact.message} onChange={(e) => setContact({ ...contact, message: e.target.value })} />
             </div>
-            <button type="submit" disabled={submitting} className="btn-primary px-7 py-3">
-              {submitting ? 'Submitting...' : 'Submit enquiry'}
-            </button>
+            <ActionButton type="submit" loading={submitting} loadingText="Submitting..." className="btn-primary px-7 py-3">
+              Submit enquiry
+            </ActionButton>
           </form>
         </RevealSection>
       </section>

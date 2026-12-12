@@ -5,7 +5,7 @@ import { apiRequest } from '../../services/api';
 import { useAuth } from '../../hooks/useAuth';
 import { Assignment, CourseModule, InternshipTrack } from '../../types';
 import { formatCurrencyINR, formatDateIST } from '../../utils/format';
-import { ErrorBanner, LoadingPanel } from '../../components/UI';
+import { ActionButton, ErrorBanner, LoadingPanel } from '../../components/UI';
 
 export function InternshipDetailPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -181,9 +181,9 @@ export function InternshipDetailPage() {
                     <Link to="/refund-policy" className="underline text-maroon dark:text-gold">Refund Policy</Link>.
                   </span>
                 </label>
-                <button type="submit" disabled={applying} className="btn-primary w-full text-xs uppercase tracking-wider">
-                  {applying ? 'Submitting...' : 'Submit Application'}
-                </button>
+                <ActionButton type="submit" loading={applying} loadingText="Submitting..." className="btn-primary w-full text-xs uppercase tracking-wider">
+                  Submit Application
+                </ActionButton>
               </form>
             ) : (
               <p className="mt-4 text-xs text-charcoal/60">Applications are restricted to Student accounts.</p>
