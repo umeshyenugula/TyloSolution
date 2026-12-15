@@ -1,45 +1,61 @@
-import React from 'react';
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from './hooks/useAuth';
 import { ThemeProvider } from './hooks/useTheme';
 import { AdminLayout, EvaluatorLayout, StudentLayout } from './layouts/DashboardLayouts';
 import { PublicLayout } from './layouts/PublicLayout';
-import {
-  ForgotPasswordPage, LoginPage, ResetPasswordPage, StudentRegisterPage, VerifyEmailPage,
-} from './pages/public/AuthPages';
-import { HomePage } from './pages/public/HomePage';
-import { InternshipDetailPage } from './pages/public/InternshipDetailPage';
-import { InternshipsPage } from './pages/public/InternshipsPage';
-import { LegalPage } from './pages/public/LegalPage';
-import { VerifyCertificatePage } from './pages/public/VerifyCertificatePage';
-import {
-  StudentApplicationsPage, StudentExplorePage, StudentOverviewPage, StudentProfilePage,
-} from './pages/student/StudentPages';
-import {
-  StudentAssignmentsPage, StudentCertificatesPage, StudentInternshipsPage,
-  StudentModulesPage, StudentPaymentsPage, StudentPerformancePage, StudentSettingsPage,
-} from './pages/student/StudentPortalDetail';
-import {
-  EvaluatorAnalyticsPage, EvaluatorAssignmentsPage, EvaluatorContentPage,
-  EvaluatorEvaluationsPage, EvaluatorOverviewPage, EvaluatorProfilePage,
-  EvaluatorStudentsPage, EvaluatorTracksPage,
-} from './pages/evaluator/EvaluatorPages';
-import {
-  AdminApplicationsPage, AdminAssignmentsPage, AdminEvaluatorsPage,
-  AdminModulesPage, AdminOverviewPage, AdminTracksPage,
-} from './pages/admin/AdminPages';
-import {
-  AdminAuditLogsPage, AdminCertificatesPage, AdminContentPage,
-  AdminPaymentsPage, AdminPoliciesPage, AdminRefundsPage,
-  AdminSettingsPage, AdminStudentsPage,
-} from './pages/admin/AdminOpsPages';
+
+const ForgotPasswordPage = lazy(() => import('./pages/public/AuthPages').then((m) => ({ default: m.ForgotPasswordPage })));
+const LoginPage = lazy(() => import('./pages/public/AuthPages').then((m) => ({ default: m.LoginPage })));
+const ResetPasswordPage = lazy(() => import('./pages/public/AuthPages').then((m) => ({ default: m.ResetPasswordPage })));
+const StudentRegisterPage = lazy(() => import('./pages/public/AuthPages').then((m) => ({ default: m.StudentRegisterPage })));
+const VerifyEmailPage = lazy(() => import('./pages/public/AuthPages').then((m) => ({ default: m.VerifyEmailPage })));
+const HomePage = lazy(() => import('./pages/public/HomePage').then((m) => ({ default: m.HomePage })));
+const InternshipDetailPage = lazy(() => import('./pages/public/InternshipDetailPage').then((m) => ({ default: m.InternshipDetailPage })));
+const InternshipsPage = lazy(() => import('./pages/public/InternshipsPage').then((m) => ({ default: m.InternshipsPage })));
+const LegalPage = lazy(() => import('./pages/public/LegalPage').then((m) => ({ default: m.LegalPage })));
+const VerifyCertificatePage = lazy(() => import('./pages/public/VerifyCertificatePage').then((m) => ({ default: m.VerifyCertificatePage })));
+const StudentApplicationsPage = lazy(() => import('./pages/student/StudentPages').then((m) => ({ default: m.StudentApplicationsPage })));
+const StudentExplorePage = lazy(() => import('./pages/student/StudentPages').then((m) => ({ default: m.StudentExplorePage })));
+const StudentOverviewPage = lazy(() => import('./pages/student/StudentPages').then((m) => ({ default: m.StudentOverviewPage })));
+const StudentProfilePage = lazy(() => import('./pages/student/StudentPages').then((m) => ({ default: m.StudentProfilePage })));
+const StudentAssignmentsPage = lazy(() => import('./pages/student/StudentPortalDetail').then((m) => ({ default: m.StudentAssignmentsPage })));
+const StudentCertificatesPage = lazy(() => import('./pages/student/StudentPortalDetail').then((m) => ({ default: m.StudentCertificatesPage })));
+const StudentInternshipsPage = lazy(() => import('./pages/student/StudentPortalDetail').then((m) => ({ default: m.StudentInternshipsPage })));
+const StudentModulesPage = lazy(() => import('./pages/student/StudentPortalDetail').then((m) => ({ default: m.StudentModulesPage })));
+const StudentPaymentsPage = lazy(() => import('./pages/student/StudentPortalDetail').then((m) => ({ default: m.StudentPaymentsPage })));
+const StudentPerformancePage = lazy(() => import('./pages/student/StudentPortalDetail').then((m) => ({ default: m.StudentPerformancePage })));
+const StudentSettingsPage = lazy(() => import('./pages/student/StudentPortalDetail').then((m) => ({ default: m.StudentSettingsPage })));
+const EvaluatorAnalyticsPage = lazy(() => import('./pages/evaluator/EvaluatorPages').then((m) => ({ default: m.EvaluatorAnalyticsPage })));
+const EvaluatorAssignmentsPage = lazy(() => import('./pages/evaluator/EvaluatorPages').then((m) => ({ default: m.EvaluatorAssignmentsPage })));
+const EvaluatorContentPage = lazy(() => import('./pages/evaluator/EvaluatorPages').then((m) => ({ default: m.EvaluatorContentPage })));
+const EvaluatorEvaluationsPage = lazy(() => import('./pages/evaluator/EvaluatorPages').then((m) => ({ default: m.EvaluatorEvaluationsPage })));
+const EvaluatorOverviewPage = lazy(() => import('./pages/evaluator/EvaluatorPages').then((m) => ({ default: m.EvaluatorOverviewPage })));
+const EvaluatorProfilePage = lazy(() => import('./pages/evaluator/EvaluatorPages').then((m) => ({ default: m.EvaluatorProfilePage })));
+const EvaluatorStudentsPage = lazy(() => import('./pages/evaluator/EvaluatorPages').then((m) => ({ default: m.EvaluatorStudentsPage })));
+const EvaluatorTracksPage = lazy(() => import('./pages/evaluator/EvaluatorPages').then((m) => ({ default: m.EvaluatorTracksPage })));
+const AdminApplicationsPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminApplicationsPage })));
+const AdminAssignmentsPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminAssignmentsPage })));
+const AdminEvaluatorsPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminEvaluatorsPage })));
+const AdminModulesPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminModulesPage })));
+const AdminOverviewPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminOverviewPage })));
+const AdminTracksPage = lazy(() => import('./pages/admin/AdminPages').then((m) => ({ default: m.AdminTracksPage })));
+const AdminAuditLogsPage = lazy(() => import('./pages/admin/AdminOpsPages').then((m) => ({ default: m.AdminAuditLogsPage })));
+const AdminCertificatesPage = lazy(() => import('./pages/admin/AdminOpsPages').then((m) => ({ default: m.AdminCertificatesPage })));
+const AdminContentPage = lazy(() => import('./pages/admin/AdminOpsPages').then((m) => ({ default: m.AdminContentPage })));
+const AdminPaymentsPage = lazy(() => import('./pages/admin/AdminOpsPages').then((m) => ({ default: m.AdminPaymentsPage })));
+const AdminPoliciesPage = lazy(() => import('./pages/admin/AdminOpsPages').then((m) => ({ default: m.AdminPoliciesPage })));
+const AdminRefundsPage = lazy(() => import('./pages/admin/AdminOpsPages').then((m) => ({ default: m.AdminRefundsPage })));
+const AdminSettingsPage = lazy(() => import('./pages/admin/AdminOpsPages').then((m) => ({ default: m.AdminSettingsPage })));
+const AdminStudentsPage = lazy(() => import('./pages/admin/AdminOpsPages').then((m) => ({ default: m.AdminStudentsPage })));
 
 export function App() {
   return (
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
-          <Routes>
+          <Suspense fallback={<div className="min-h-screen flex items-center justify-center" role="status" aria-live="polite">Loading page…</div>}>
+            <Routes>
             {/* Public Organizational Website */}
             <Route element={<PublicLayout />}>
               <Route path="/" element={<HomePage />} />
@@ -109,7 +125,8 @@ export function App() {
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </BrowserRouter>
       </AuthProvider>
     </ThemeProvider>

@@ -605,16 +605,33 @@ func (m *MemStore) listPaymentsFiltered(studentID string) []PaymentDetail {
 func (m *MemStore) RecordWebhookEventIfNew(_ context.Context, eventID, _, _, _ string, _ map[string]any, _ bool) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.webhookEvents[eventID] {
+	if processed, exists := m.webhookEvents[eventID]; exists && processed {
 		return false, nil
 	}
 	m.webhookEvents[eventID] = true
 	return true, nil
 }
 
+func (m *MemStore) MarkWebhookEventProcessed(_ context.Context, eventID string, processed bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.webhookEvents[eventID]; !ok {
+		return ErrNotFound
+	}
+	m.webhookEvents[eventID] = processed
+	return nil
+}
+
 func (m *MemStore) CreateRefundRequest(_ context.Context, req domain.RefundRequest) (*domain.RefundRequest, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	for _, existing := range m.refundRequests {
+		if existing.TransactionID == req.TransactionID &&
+			(existing.Status == "PENDING" || existing.Status == "APPROVED" ||
+				existing.Status == "PROCESSING" || existing.Status == "PROCESSED") {
+			return nil, ErrConflict
+		}
+	}
 	m.refundRequests[req.ID] = req
 	return &req, nil
 }
@@ -626,6 +643,40 @@ func (m *MemStore) GetRefundRequestByID(_ context.Context, id string) (*domain.R
 	if !ok {
 		return nil, ErrNotFound
 	}
+	return &r, nil
+}
+
+func (m *MemStore) GetRefundRequestByRazorpayID(_ context.Context, refundID string) (*domain.RefundRequest, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	for _, tx := range m.refundTxs {
+		if tx.RazorpayRefundID == refundID {
+			r, ok := m.refundRequests[tx.RefundRequestID]
+			if !ok {
+				return nil, ErrNotFound
+			}
+			return &r, nil
+		}
+	}
+	return nil, ErrNotFound
+}
+
+func (m *MemStore) ClaimRefundRequest(_ context.Context, id, reviewedBy, reviewReason string) (*domain.RefundRequest, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	r, ok := m.refundRequests[id]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	if r.Status != "PENDING" {
+		return nil, ErrConflict
+	}
+	now := time.Now().UTC()
+	r.Status = "PROCESSING"
+	r.ReviewedBy = reviewedBy
+	r.ReviewReason = reviewReason
+	r.ReviewedAt = &now
+	m.refundRequests[id] = r
 	return &r, nil
 }
 
@@ -659,6 +710,20 @@ func (m *MemStore) UpdateRefundRequestStatus(_ context.Context, id, status, revi
 		m.refundTxs[tx.ID] = *tx
 	}
 	return &r, nil
+}
+
+func (m *MemStore) UpdateRefundTransactionStatus(_ context.Context, refundID, status string, processedAt *time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, tx := range m.refundTxs {
+		if tx.RazorpayRefundID == refundID {
+			tx.Status = status
+			tx.ProcessedAt = processedAt
+			m.refundTxs[id] = tx
+			return nil
+		}
+	}
+	return ErrNotFound
 }
 
 func (m *MemStore) hydrateComplaint(c *domain.PaymentComplaint) {

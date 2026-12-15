@@ -248,7 +248,7 @@ export interface RefundTransactionItem {
   razorpay_refund_id: string;
   amount_paise: number;
   status: string;
-  processed_at: string;
+  processed_at?: string;
   created_at: string;
 }
 

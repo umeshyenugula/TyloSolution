@@ -91,11 +91,28 @@ func Load() (*Config, error) {
 		if len(cfg.SessionSecret) < 32 || strings.Contains(cfg.SessionSecret, "dev-only") || strings.Contains(cfg.SessionSecret, "replace-with") {
 			return nil, fmt.Errorf("secure SESSION_SECRET (>=32 chars) is required in %s", appEnv)
 		}
+		if len(cfg.CSRFSecret) < 32 || strings.Contains(cfg.CSRFSecret, "dev-only") || strings.Contains(cfg.CSRFSecret, "replace-with") {
+			return nil, fmt.Errorf("secure CSRF_SECRET (>=32 chars) is required in %s", appEnv)
+		}
 		if !cfg.CookieSecure {
 			return nil, fmt.Errorf("COOKIE_SECURE must be true in %s", appEnv)
 		}
 		if cfg.FrontendOrigin == "*" {
 			return nil, fmt.Errorf("wildcard FRONTEND_ORIGIN is forbidden in %s", appEnv)
+		}
+		if cfg.RazorpayKeyID == "" || cfg.RazorpayKeySecret == "" || cfg.RazorpayWebhookSecret == "" {
+			return nil, fmt.Errorf("RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET are required in %s", appEnv)
+		}
+		if strings.Contains(strings.ToLower(cfg.RazorpayKeyID), "replace") ||
+			strings.Contains(strings.ToLower(cfg.RazorpayKeySecret), "replace") ||
+			strings.Contains(strings.ToLower(cfg.RazorpayWebhookSecret), "replace") {
+			return nil, fmt.Errorf("placeholder Razorpay credentials are forbidden in %s", appEnv)
+		}
+		if cfg.RazorpayWebhookSecret == cfg.RazorpayKeySecret {
+			return nil, fmt.Errorf("RAZORPAY_WEBHOOK_SECRET must be distinct from RAZORPAY_KEY_SECRET")
+		}
+		if appEnv == "production" && !strings.HasPrefix(cfg.RazorpayKeyID, "rzp_live_") {
+			return nil, fmt.Errorf("production requires a live RAZORPAY_KEY_ID")
 		}
 	}
 

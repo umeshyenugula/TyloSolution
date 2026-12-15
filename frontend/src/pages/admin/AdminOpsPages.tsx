@@ -386,7 +386,12 @@ export function AdminPaymentsPage() {
               </div>
               <p className="text-xs">Requested {formatCurrencyINR(selectedDetail.refund_request.requested_amount_paise)} — Reason: {selectedDetail.refund_request.reason}</p>
               {selectedDetail.refund_transaction && (
-                <p className="font-mono text-xs">Razorpay Refund ID: {selectedDetail.refund_transaction.razorpay_refund_id} • {formatDateTimeIST(selectedDetail.refund_transaction.processed_at)}</p>
+                  <p className="font-mono text-xs">
+                    Razorpay Refund ID: {selectedDetail.refund_transaction.razorpay_refund_id} •
+                    {selectedDetail.refund_transaction.processed_at
+                      ? ` Processed ${formatDateTimeIST(selectedDetail.refund_transaction.processed_at)}`
+                      : ` Status ${selectedDetail.refund_transaction.status}`}
+                  </p>
               )}
             </div>
           )}

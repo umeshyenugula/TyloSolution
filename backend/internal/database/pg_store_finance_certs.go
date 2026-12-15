@@ -187,24 +187,76 @@ func (s *PgStore) getRefundTransactionByRequestID(ctx context.Context, reqID str
 }
 
 func (s *PgStore) RecordWebhookEventIfNew(ctx context.Context, eventID, eventType, rzpOrderID, rzpPaymentID string, payload map[string]any, sigValid bool) (bool, error) {
-	pJSON, _ := json.Marshal(payload)
-	ct, err := s.pool.Exec(ctx, `
-		INSERT INTO payment_webhook_events (id, event_id, event_type, razorpay_order_id, razorpay_payment_id, payload, signature_valid, processed, processed_at, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE,NOW(),NOW())
-		ON CONFLICT (event_id) DO NOTHING
-	`, uuid.NewString(), eventID, eventType, rzpOrderID, rzpPaymentID, pJSON, sigValid)
+	pJSON, err := json.Marshal(payload)
 	if err != nil {
 		return false, err
 	}
-	return ct.RowsAffected() > 0, nil
+	var insertedID string
+	err = s.pool.QueryRow(ctx, `
+		INSERT INTO payment_webhook_events (id, event_id, event_type, razorpay_order_id, razorpay_payment_id, payload, signature_valid, processed, processed_at, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE,NULL,NOW())
+		ON CONFLICT (event_id) DO UPDATE SET processed=TRUE, processed_at=NULL
+		WHERE payment_webhook_events.processed=FALSE
+		RETURNING id
+	`, uuid.NewString(), eventID, eventType, rzpOrderID, rzpPaymentID, pJSON, sigValid).Scan(&insertedID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return insertedID != "", nil
+}
+
+func (s *PgStore) MarkWebhookEventProcessed(ctx context.Context, eventID string, processed bool) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE payment_webhook_events
+		SET processed=$2, processed_at=CASE WHEN $2 THEN NOW() ELSE NULL END
+		WHERE event_id=$1
+	`, eventID, processed)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *PgStore) CreateRefundRequest(ctx context.Context, req domain.RefundRequest) (*domain.RefundRequest, error) {
-	_, err := s.pool.Exec(ctx, `
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx)
+	var paymentTxID string
+	if err := tx.QueryRow(ctx, `
+		SELECT id FROM payment_transactions WHERE id=$1 FOR UPDATE
+	`, req.TransactionID).Scan(&paymentTxID); errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	var activeExists bool
+	if err := tx.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM refund_requests
+			WHERE transaction_id=$1 AND status IN ('PENDING','APPROVED','PROCESSING','PROCESSED')
+		)
+	`, req.TransactionID).Scan(&activeExists); err != nil {
+		return nil, err
+	}
+	if activeExists {
+		return nil, ErrConflict
+	}
+	_, err = tx.Exec(ctx, `
 		INSERT INTO refund_requests (id, transaction_id, order_id, student_id, requested_amount_paise, reason, status, created_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
 	`, req.ID, req.TransactionID, req.OrderID, req.StudentID, req.RequestedAmountPaise, req.Reason, req.Status, req.CreatedAt)
 	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return s.GetRefundRequestByID(ctx, req.ID)
@@ -220,6 +272,37 @@ func (s *PgStore) GetRefundRequestByID(ctx context.Context, id string) (*domain.
 		&r.ReviewedBy, &r.ReviewReason, &r.ReviewedAt, &r.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
+	}
+	return &r, err
+}
+
+func (s *PgStore) GetRefundRequestByRazorpayID(ctx context.Context, refundID string) (*domain.RefundRequest, error) {
+	var r domain.RefundRequest
+	err := s.pool.QueryRow(ctx, `
+		SELECT rr.id, rr.transaction_id, rr.order_id, rr.student_id, rr.requested_amount_paise, rr.reason, rr.status,
+		       COALESCE(rr.reviewed_by::text,''), rr.review_reason, rr.reviewed_at, rr.created_at
+		FROM refund_requests rr
+		JOIN refund_transactions rt ON rt.refund_request_id = rr.id
+		WHERE rt.razorpay_refund_id = $1
+	`, refundID).Scan(&r.ID, &r.TransactionID, &r.OrderID, &r.StudentID, &r.RequestedAmountPaise, &r.Reason, &r.Status,
+		&r.ReviewedBy, &r.ReviewReason, &r.ReviewedAt, &r.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return &r, err
+}
+
+func (s *PgStore) ClaimRefundRequest(ctx context.Context, id, reviewedBy, reviewReason string) (*domain.RefundRequest, error) {
+	var r domain.RefundRequest
+	err := s.pool.QueryRow(ctx, `
+		UPDATE refund_requests SET status='PROCESSING', reviewed_by=$2, review_reason=$3, reviewed_at=NOW()
+		WHERE id=$1 AND status='PENDING'
+		RETURNING id, transaction_id, order_id, student_id, requested_amount_paise, reason, status,
+		          COALESCE(reviewed_by::text,''), review_reason, reviewed_at, created_at
+	`, id, reviewedBy, reviewReason).Scan(&r.ID, &r.TransactionID, &r.OrderID, &r.StudentID, &r.RequestedAmountPaise, &r.Reason, &r.Status,
+		&r.ReviewedBy, &r.ReviewReason, &r.ReviewedAt, &r.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrConflict
 	}
 	return &r, err
 }
@@ -273,6 +356,19 @@ func (s *PgStore) UpdateRefundRequestStatus(ctx context.Context, id, status, rev
 		return nil, err
 	}
 	return s.GetRefundRequestByID(ctx, id)
+}
+
+func (s *PgStore) UpdateRefundTransactionStatus(ctx context.Context, refundID, status string, processedAt *time.Time) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE refund_transactions SET status=$2, processed_at=$3 WHERE razorpay_refund_id=$1
+	`, refundID, status, processedAt)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *PgStore) CreatePaymentComplaint(ctx context.Context, c domain.PaymentComplaint) (*domain.PaymentComplaint, error) {

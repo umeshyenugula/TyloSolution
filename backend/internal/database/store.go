@@ -118,10 +118,14 @@ type Store interface {
 	ListAllPayments(ctx context.Context) ([]PaymentDetail, error)
 	ListAllPaymentsPaged(ctx context.Context, limit, offset int) ([]PaymentDetail, int, error)
 	RecordWebhookEventIfNew(ctx context.Context, eventID, eventType, rzpOrderID, rzpPaymentID string, payload map[string]any, sigValid bool) (isNew bool, err error)
+	MarkWebhookEventProcessed(ctx context.Context, eventID string, processed bool) error
 	CreateRefundRequest(ctx context.Context, req domain.RefundRequest) (*domain.RefundRequest, error)
 	GetRefundRequestByID(ctx context.Context, id string) (*domain.RefundRequest, error)
+	GetRefundRequestByRazorpayID(ctx context.Context, refundID string) (*domain.RefundRequest, error)
+	ClaimRefundRequest(ctx context.Context, id, reviewedBy, reviewReason string) (*domain.RefundRequest, error)
 	ListRefundRequests(ctx context.Context, studentID string) ([]domain.RefundRequest, error)
 	UpdateRefundRequestStatus(ctx context.Context, id, status, reviewedBy, reviewReason string, tx *domain.RefundTransaction) (*domain.RefundRequest, error)
+	UpdateRefundTransactionStatus(ctx context.Context, refundID, status string, processedAt *time.Time) error
 	CreatePaymentComplaint(ctx context.Context, c domain.PaymentComplaint) (*domain.PaymentComplaint, error)
 	GetPaymentComplaintByID(ctx context.Context, id string) (*domain.PaymentComplaint, error)
 	ListPaymentComplaints(ctx context.Context, studentID, status string) ([]domain.PaymentComplaint, error)

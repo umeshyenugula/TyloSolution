@@ -456,14 +456,14 @@ type RefundRequest struct {
 }
 
 type RefundTransaction struct {
-	ID               string    `json:"id"`
-	RefundRequestID  string    `json:"refund_request_id"`
-	TransactionID    string    `json:"transaction_id"`
-	RazorpayRefundID string    `json:"razorpay_refund_id"`
-	AmountPaise      int64     `json:"amount_paise"`
-	Status           string    `json:"status"`
-	ProcessedAt      time.Time `json:"processed_at"`
-	CreatedAt        time.Time `json:"created_at"`
+	ID               string     `json:"id"`
+	RefundRequestID  string     `json:"refund_request_id"`
+	TransactionID    string     `json:"transaction_id"`
+	RazorpayRefundID string     `json:"razorpay_refund_id"`
+	AmountPaise      int64      `json:"amount_paise"`
+	Status           string     `json:"status"`
+	ProcessedAt      *time.Time `json:"processed_at,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
 }
 
 type CertificateConfig struct {

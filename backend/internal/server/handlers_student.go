@@ -343,7 +343,11 @@ func (a *App) handleRazorpayWebhook(w http.ResponseWriter, r *http.Request) {
 	sig := r.Header.Get("X-Razorpay-Signature")
 	eventID := r.Header.Get("X-Razorpay-Event-Id")
 	if err := a.Payments.ProcessWebhook(r.Context(), body, sig, eventID, middleware.ClientIP(r), middleware.GetRequestID(r.Context())); err != nil {
-		httpx.Error(w, http.StatusUnauthorized, "WEBHOOK_INVALID", "Webhook signature verification failed")
+		if errors.Is(err, payments.ErrInvalidSignature) {
+			httpx.Error(w, http.StatusUnauthorized, "WEBHOOK_INVALID", "Webhook signature verification failed")
+			return
+		}
+		httpx.Error(w, http.StatusServiceUnavailable, "WEBHOOK_PROCESSING_FAILED", "Webhook could not be processed; Razorpay may retry")
 		return
 	}
 	httpx.JSON(w, http.StatusOK, map[string]bool{"processed": true}, "Webhook processed")

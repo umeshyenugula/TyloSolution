@@ -133,7 +133,7 @@ func TestFullEndToEndRealWorldScenario(t *testing.T) {
 
 	// Idempotent webhook (PAY-005, PAY-006)
 	whBody, _ := json.Marshal(map[string]any{
-		"event": "payment.captured",
+		"event":   "payment.captured",
 		"payload": map[string]any{"payment": map[string]any{"entity": map[string]any{"id": rzpPayID, "order_id": ordEnv.Data.Order.RazorpayOrderID}}},
 	})
 	whSig := payments.ComputeSignature(string(whBody), "rzp_webhook_secret_123456")
@@ -359,6 +359,49 @@ func TestFullEndToEndRealWorldScenario(t *testing.T) {
 	revPdfRR := h.doJSON("GET", "/api/v1/certificates/"+certEnv.Data.ID+"/download", nil, stuCookies...)
 	if revPdfRR.Code != http.StatusOK || !bytes.HasPrefix(revPdfRR.Body.Bytes(), []byte("%PDF-")) {
 		t.Fatalf("CERT-012 dynamic revoked PDF failed: %d", revPdfRR.Code)
+	}
+
+	// 14. Full refund review flow uses a test-only gateway reference.
+	paymentTx, err := h.store.GetPaymentTransactionByOrderID(ctx, ordEnv.Data.Order.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refundRes := h.doJSON("POST", "/api/v1/payments/"+paymentTx.ID+"/refund-request", map[string]string{
+		"reason": "Payment made for the wrong enrollment",
+	}, stuCookies...)
+	if refundRes.Code != http.StatusCreated {
+		t.Fatalf("refund request failed: %d %s", refundRes.Code, refundRes.Body.String())
+	}
+	var refundEnv struct {
+		Data domain.RefundRequest `json:"data"`
+	}
+	if err := json.Unmarshal(refundRes.Body.Bytes(), &refundEnv); err != nil {
+		t.Fatal(err)
+	}
+	reviewRes := h.doJSON("POST", "/api/v1/admin/refunds/"+refundEnv.Data.ID+"/review", map[string]any{
+		"approve": true, "reason": "Approved after finance review",
+	}, admCookies...)
+	if reviewRes.Code != http.StatusOK {
+		t.Fatalf("refund review failed: %d %s", reviewRes.Code, reviewRes.Body.String())
+	}
+	var reviewedRefund struct {
+		Data domain.RefundRequest `json:"data"`
+	}
+	if err := json.Unmarshal(reviewRes.Body.Bytes(), &reviewedRefund); err != nil {
+		t.Fatal(err)
+	}
+	if reviewedRefund.Data.Status != "PROCESSED" {
+		t.Fatalf("expected test refund to be processed, got %s", reviewedRefund.Data.Status)
+	}
+	updatedOrder, err := h.store.GetPaymentOrderByID(ctx, ordEnv.Data.Order.ID)
+	if err != nil || updatedOrder.Status != domain.PayRefunded {
+		t.Fatalf("expected payment order to be refunded, got order=%+v err=%v", updatedOrder, err)
+	}
+	duplicateRefund := h.doJSON("POST", "/api/v1/payments/"+paymentTx.ID+"/refund-request", map[string]string{
+		"reason": "Duplicate refund request",
+	}, stuCookies...)
+	if duplicateRefund.Code != http.StatusBadRequest {
+		t.Fatalf("duplicate refund request must be rejected, got %d", duplicateRefund.Code)
 	}
 }
 

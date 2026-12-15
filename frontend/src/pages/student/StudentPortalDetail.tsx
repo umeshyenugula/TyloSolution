@@ -829,7 +829,12 @@ export function StudentPaymentsPage() {
                 <p className="text-xs text-maroon dark:text-gold">Admin Review Note: {selectedDetail.refund_request.review_reason}</p>
               )}
               {selectedDetail.refund_transaction && (
-                <p className="font-mono text-xs">Gateway Refund ID: {selectedDetail.refund_transaction.razorpay_refund_id} • Processed {formatDateTimeIST(selectedDetail.refund_transaction.processed_at)}</p>
+                <p className="font-mono text-xs">
+                  Gateway Refund ID: {selectedDetail.refund_transaction.razorpay_refund_id} •
+                  {selectedDetail.refund_transaction.processed_at
+                    ? ` Processed ${formatDateTimeIST(selectedDetail.refund_transaction.processed_at)}`
+                    : ` Status ${selectedDetail.refund_transaction.status}`}
+                </p>
               )}
             </div>
           )}
