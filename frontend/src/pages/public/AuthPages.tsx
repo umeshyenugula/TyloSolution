@@ -60,11 +60,11 @@ export function LoginPage({ portal }: { portal: 'STUDENT' | 'EVALUATOR' | 'ADMIN
           {error && <ErrorBanner message={error} />}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider mb-1">Email Address</label>
-            <input required type="email" className="input-field" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input required type="email" autoComplete="email" className="input-field" value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider mb-1">Password</label>
-            <input required type="password" className="input-field" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input required type="password" autoComplete="current-password" className="input-field" value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
           <ActionButton type="submit" loading={loading} loadingText="Signing In..." className="btn-primary w-full uppercase tracking-wider text-xs py-3">
             Sign In
@@ -175,19 +175,19 @@ export function StudentRegisterPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label className="block text-xs font-semibold uppercase mb-1">Full Name *</label>
-                <input required className="input-field" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
+                <input required autoComplete="name" className="input-field" value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} />
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase mb-1">Email *</label>
-                <input required type="email" className="input-field" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                <input required type="email" autoComplete="email" className="input-field" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase mb-1">Phone Number *</label>
-                <input required placeholder="+91 9876543210" className="input-field" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                <input required autoComplete="tel" placeholder="+91 9876543210" className="input-field" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase mb-1">College / Institution *</label>
-                <input required className="input-field" value={form.college} onChange={(e) => setForm({ ...form, college: e.target.value })} />
+                <input required autoComplete="organization" className="input-field" value={form.college} onChange={(e) => setForm({ ...form, college: e.target.value })} />
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase mb-1">Degree *</label>
@@ -223,11 +223,11 @@ export function StudentRegisterPage() {
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase mb-1">Password (10+ chars, upper/lower/digit/symbol) *</label>
-                <input required type="password" className="input-field" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                <input required type="password" autoComplete="new-password" className="input-field" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
               </div>
               <div>
                 <label className="block text-xs font-semibold uppercase mb-1">Confirm Password *</label>
-                <input required type="password" className="input-field" value={form.confirm_password} onChange={(e) => setForm({ ...form, confirm_password: e.target.value })} />
+                <input required type="password" autoComplete="new-password" className="input-field" value={form.confirm_password} onChange={(e) => setForm({ ...form, confirm_password: e.target.value })} />
               </div>
             </div>
 

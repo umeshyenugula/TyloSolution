@@ -26,6 +26,11 @@ func SecurityHeaders() func(http.Handler) http.Handler {
 			w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 			w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 			w.Header().Set("X-XSS-Protection", "1; mode=block")
+			w.Header().Set("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
+			w.Header().Set("Cross-Origin-Resource-Policy", "same-site")
+			if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+				w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+			}
 			next.ServeHTTP(w, r)
 		})
 	}
@@ -123,6 +128,13 @@ func (rl *RateLimiter) Middleware() func(http.Handler) http.Handler {
 			cutoff := now.Add(-rl.window)
 
 			rl.mu.Lock()
+			if len(rl.buckets) > 5000 {
+				for k, v := range rl.buckets {
+					if len(v) == 0 || !v[len(v)-1].After(cutoff) {
+						delete(rl.buckets, k)
+					}
+				}
+			}
 			list := rl.buckets[key]
 			kept := list[:0]
 			for _, ts := range list {

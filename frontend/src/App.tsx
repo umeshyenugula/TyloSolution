@@ -4,6 +4,7 @@ import { AuthProvider } from './hooks/useAuth';
 import { ThemeProvider } from './hooks/useTheme';
 import { AdminLayout, EvaluatorLayout, StudentLayout } from './layouts/DashboardLayouts';
 import { PublicLayout } from './layouts/PublicLayout';
+import { LoadingPanel } from './components/UI';
 
 const ForgotPasswordPage = lazy(() => import('./pages/public/AuthPages').then((m) => ({ default: m.ForgotPasswordPage })));
 const LoginPage = lazy(() => import('./pages/public/AuthPages').then((m) => ({ default: m.LoginPage })));
@@ -54,7 +55,13 @@ export function App() {
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
-          <Suspense fallback={<div className="min-h-screen flex items-center justify-center" role="status" aria-live="polite">Loading page…</div>}>
+          <Suspense
+            fallback={
+              <div className="mx-auto max-w-md px-4 py-20" role="status" aria-live="polite">
+                <LoadingPanel label="Loading workspace..." />
+              </div>
+            }
+          >
             <Routes>
             {/* Public Organizational Website */}
             <Route element={<PublicLayout />}>

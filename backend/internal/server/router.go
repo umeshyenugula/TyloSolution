@@ -81,6 +81,7 @@ func (a *App) Router() http.Handler {
 	r.Use(middleware.CSRFProtection())
 
 	authLimiter := middleware.NewRateLimiter(20, time.Minute)
+	paymentLimiter := middleware.NewRateLimiter(30, time.Minute)
 
 	r.Get("/healthz", a.handleHealth)
 	r.Get("/api/v1/health", a.handleHealth)
@@ -94,7 +95,7 @@ func (a *App) Router() http.Handler {
 			pub.Get("/internships", a.handleListInternships)
 			pub.Get("/internships/{idOrSlug}", a.handleGetInternship)
 		})
-		api.Post("/public/contact", a.handlePublicContact)
+		api.With(authLimiter.Middleware()).Post("/public/contact", a.handlePublicContact)
 		api.Get("/verify/{cid}", a.handlePublicVerifyCID)
 		api.Get("/verify/{cid}/pdf", a.handlePublicVerifyPDF)
 
@@ -140,8 +141,8 @@ func (a *App) Router() http.Handler {
 				stu.Get("/internships/{id}/modules", a.handleStudentTrackModules)
 				stu.Get("/applications/{id}/offer-letter", a.handleDownloadOfferLetter)
 
-				stu.Post("/payments/orders", a.handleCreatePaymentOrder)
-				stu.Post("/payments/verify", a.handleVerifyPayment)
+				stu.With(paymentLimiter.Middleware()).Post("/payments/orders", a.handleCreatePaymentOrder)
+				stu.With(paymentLimiter.Middleware()).Post("/payments/verify", a.handleVerifyPayment)
 				stu.Get("/payments/me", a.handleListMyPayments)
 				stu.Get("/payments/{id}/receipt", a.handleDownloadReceipt)
 				stu.Post("/payments/{id}/refund-request", a.handleRequestRefund)

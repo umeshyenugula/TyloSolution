@@ -36,15 +36,37 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     }
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  const controller = new AbortController();
+  const timeoutMs = 25000;
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+      credentials: 'include',
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError(408, 'REQUEST_TIMEOUT', 'Request timed out. Please check your connection and try again.');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
 
   const headerCsrf = res.headers.get('X-CSRF-Token');
   if (headerCsrf) {
     memoryCsrfToken = headerCsrf;
+  }
+  if (res.status === 401) {
+    memoryCsrfToken = '';
   }
 
   const body = await res.json().catch(() => ({}));

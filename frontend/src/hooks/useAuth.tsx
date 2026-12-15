@@ -35,11 +35,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refresh();
   }, [refresh]);
 
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'tylo_auth_sync') {
+        refresh();
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [refresh]);
+
+  const notifyTabs = () => {
+    try {
+      window.localStorage.setItem('tylo_auth_sync', String(Date.now()));
+    } catch {
+      // Ignore storage errors in private browsing modes
+    }
+  };
+
   const logout = useCallback(async () => {
     await apiRequest('/auth/logout', { method: 'POST' }).catch(() => {});
     clearCsrfToken();
     setUser(null);
     setDisplayName('');
+    notifyTabs();
   }, []);
 
   const logoutAll = useCallback(async () => {
@@ -47,6 +66,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     clearCsrfToken();
     setUser(null);
     setDisplayName('');
+    notifyTabs();
   }, []);
 
   return (
